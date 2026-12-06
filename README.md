@@ -92,8 +92,26 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), put the workbook in
-the kit's `input/` folder:
+### 1. Build the image locally
+
+With Docker and Compose available, run this from Bash (Git Bash on Windows). Replace
+`VERSION_OR_COMMIT` with the release tag or exact commit you want to use:
+
+```bash
+git clone https://github.com/illia-loshchinin/excel2dmn.git
+cd excel2dmn
+git switch --detach VERSION_OR_COMMIT
+docker build -t excel2dmn:local .
+mkdir -p input output
+```
+
+In a fresh checkout, put `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a file named `.env`
+beside `compose.yaml`. If `.env` already exists, change only that setting. The initial build
+usually downloads the base image and npm dependencies; it does not publish an image.
+
+### 2. Run the converter
+
+Put `Rules.xlsx` in `input/`, then run:
 
 ```sh
 docker compose run --rm convert "Rules.xlsx"
@@ -102,8 +120,10 @@ docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
 ```
 
 Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
-example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`. The container runs offline, with the input and config mounted read-only. For arbitrary
-host paths, use the [optional Bash launcher](./docs/DOCKER-SANDBOX.md#arbitrary-host-paths-optional-bash-launcher).
+example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`.
+The container runs offline, with the input and config mounted read-only. See the
+[Docker guide](./docs/DOCKER-SANDBOX.md) for Linux UID/GID settings, optional registry or TAR
+installation, and arbitrary host paths.
 
 ---
 
