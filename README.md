@@ -88,7 +88,10 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ---
 
-## Docker Quickstart
+## Docker Sandbox
+
+This is the **local profile for trusted workbooks**. It reduces converter access rather than
+making an untrusted workbook safe to run on a sensitive workstation.
 
 No Docker Compose or host Node.js needed. From the project checkout, use an approved local
 Docker Engine with standard UID/GID mapping and a non-root shell user (no `sudo`).
@@ -115,6 +118,11 @@ previous exports untouched. Use output only if the script exits successfully.
 - **Scope:** This wrapper converts with built-in defaults. Use the native CLI for custom config,
   templates or import. Use trusted workbooks; container isolation and resource limits are not
   a guarantee for hostile files. Keep sensitive data and output out of Git and public CI.
+
+For untrusted spreadsheets or regulated data, use an approved, separate execution environment
+with no workstation shares or deployment credentials. The planned managed profile will use a
+verified image pinned by digest in a disposable VM, with bounded input and output and separate
+review before deployment. The local quickstart above does not implement that profile.
 
 ---
 
