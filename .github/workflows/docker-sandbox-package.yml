@@ -47,7 +47,7 @@ jobs:
           dir=$(mktemp -d)
           trap 'rm -rf -- "$dir"' EXIT
           cp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
-          EXCEL2DMN_SANDBOX_IMAGE="$id" "$bundle/docker-convert.sh" "$dir/shipping rates.xlsx" camunda8
+          EXCEL2DMN_SANDBOX_IMAGE="$id" ./scripts/docker-convert.sh "$dir/shipping rates.xlsx" camunda8
           cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
           test "$(find "$dir" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
           # Keep the direct Docker interface covered too.
@@ -134,22 +134,13 @@ jobs:
           retention-days: 7
           include-hidden-files: true
 
-  windows-launcher-syntax:
+  windows-git-bash:
     runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Parse PowerShell scripts with Windows PowerShell
-        shell: powershell
-        run: |
-          foreach ($script in @('scripts/docker-convert.ps1', 'scripts/docker-desktop-smoke.ps1', 'excel2dmn-sandbox.ps1')) {
-            $tokens = $errors = $null
-            $path = (Resolve-Path -LiteralPath $script).Path
-            $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
-            if ($errors.Count -ne 0) { throw ($errors | Out-String) }
-          }
-      - name: Verify the Windows launcher native argument contract without Docker Desktop
-        shell: powershell
-        run: ./scripts/test-windows-launcher.ps1
+      - name: Verify the launcher in Git Bash with a Docker stub
+        shell: bash
+        run: bash scripts/test-git-bash-launcher.sh

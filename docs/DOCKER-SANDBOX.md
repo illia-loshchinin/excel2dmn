@@ -1,21 +1,14 @@
 # Excel2DMN Docker Sandbox
 
-Pick a workbook on each run. After setup, use the included launchers (they run the same
-Compose service without changing `compose.yaml`).
+Pick a workbook on each run. After setup, the same Bash launcher runs the Compose service
+on Windows (Git Bash), macOS, and Linux:
 
-**Windows (PowerShell):**
-
-```powershell
-.\excel2dmn-sandbox.ps1 "C:\Work\Rules.xlsx"
-.\excel2dmn-sandbox.ps1 "C:\Work\Rules.xlsx" -OutDir "C:\Work\DMN exports"
+```bash
+bash ./excel2dmn-sandbox.sh "Rules.xlsx"
+bash ./excel2dmn-sandbox.sh "Rules.xlsx" --out-dir "DMN exports"
 ```
 
-**Linux/macOS:**
-
-```sh
-sh ./excel2dmn-sandbox.sh "/work/Rules.xlsx"
-sh ./excel2dmn-sandbox.sh "/work/Rules.xlsx" --out-dir "/work/DMN exports"
-```
+On Windows you can also pass a full drive path, for example `"C:/Work/Rules.xlsx"`.
 
 By default, `Rules.xlsx` writes to `Rules.dmn/run.*` beside the Excel. With an output override,
 it writes to `DMN exports/run.*`. Each successful run gets a new directory. If the selected
@@ -50,7 +43,7 @@ Do not use a remote Docker context, a globally writable directory, or `DOCKER_HO
 
 The included `sandbox.config.json` is `{}`: all converter defaults, including Camunda 7.
 Edit this trusted JSON file once to set persistent options. Override the platform for
-one run with `-Platform camunda8` in PowerShell or `--platform camunda8` in the POSIX launcher.
+one run with `--platform camunda8`.
 
 ## Use Compose directly (no host script)
 
@@ -72,7 +65,8 @@ files out of it. Isolation reduces access but is not a guarantee for hostile fil
 Create a **new empty output directory** on the host. Replace the uppercase placeholders with
 absolute paths, the same numeric UID:GID described above, and the approved image reference.
 On Windows use paths such as `C:\Work\Rules.xlsx` and `C:\Work\rules-dmn`. Run the following
-as one line in PowerShell, bash or zsh:
+as one line in your terminal. If using Git Bash, prefix the raw command with
+`MSYS2_ARG_CONV_EXCL='*'` so it preserves the Linux paths inside the container:
 
 ```sh
 docker run --rm --pull=never --init --user "UID:GID" --network none --read-only --cap-drop ALL --security-opt=no-new-privileges=true --memory 768m --pids-limit 64 --cpus 1.0 --env NODE_OPTIONS=--max-old-space-size=512 --mount "type=bind,src=EXCEL_ABSOLUTE_PATH,dst=/input/workbook.xlsx,readonly" --mount "type=bind,src=NEW_OUTPUT_DIRECTORY,dst=/output" "IMAGE_BY_DIGEST_OR_ID" convert /input/workbook.xlsx --out-dir /output
@@ -92,34 +86,12 @@ host. Use local paths without commas, double quotes or line breaks. Do not mount
 directory, project root or Docker socket. Use output only after a successful exit. Container
 isolation reduces access; it does not authorize an image or data under workplace policy.
 
-## Optional launchers
-
-The PowerShell and POSIX wrappers prepare a new output directory automatically. They are a
-convenience for the built-in config, not required for the image. Use raw Docker above for a
-custom config. The launchers accept an immutable repository digest or local image ID:
-
-```powershell
-$image = (Get-Content -LiteralPath .\image-id.txt -Raw).Trim()
-.\docker-convert.ps1 'C:\Work\Rules.xlsx' camunda8 -Image $image
-```
-
-```sh
-EXCEL2DMN_SANDBOX_IMAGE="$(cat image-id.txt)" sh ./docker-convert.sh '/path/to/Rules.xlsx' camunda8
-```
-
-For registry delivery substitute the approved digest reference for the value from
-`image-id.txt`. The mutable `excel2dmn:local` default is for source checkout development only.
-
 ## Verification before a workstation rollout
 
 Linux CI tests Compose and raw Docker on amd64 and arm64 using a reloaded offline image.
-Windows CI checks script syntax and native arguments with a Docker stub. Full Docker Desktop
-verification requires the target setup.
-Use the repository's synthetic workbook, `test/fixtures/shipping_rates_DMN.xlsx`. Run the
-launcher twice, once with the default destination and once with a custom output folder,
-confirming distinct results and unchanged input. For the optional launcher, run
-`scripts/docker-desktop-smoke.ps1 -Image <approved image ID or repository digest>` from the
-source checkout on a Windows machine with a preinstalled image. It uses only a bundled
-synthetic workbook. Repeat the two sample conversions on a Mac with Docker Desktop, confirming
-read-only input, unique output folders and both Camunda variants. Record host, Docker version,
-architecture and image ID. CI bundles are test artifacts, not signed production releases.
+Windows CI verifies arguments and drive paths in Git Bash with a Docker stub. It does
+not substitute for a full Docker Desktop run on the target.
+Use the repository's synthetic workbook, `test/fixtures/shipping_rates_DMN.xlsx`, for a
+workstation smoke test. Run the Bash launcher twice, once with the default destination
+and once with a custom output folder. Record Docker version and image ID and confirm
+distinct results and unchanged input. CI bundles are test artifacts, not signed releases.
