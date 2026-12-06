@@ -32,21 +32,29 @@ Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `
 git switch --detach RELEASE_TAG
 ```
 
-Then build the version you chose:
+Then build and initialize the version you chose (use Git Bash on Windows):
 
 ```bash
 docker build -t excel2dmn:local .
-mkdir -p input output
+bash ./excel2dmn-sandbox.sh init
 ```
 
-In a fresh checkout, put `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a file named `.env`
-beside `compose.yaml`. If `.env` already exists, change only that setting. The initial build
-usually downloads the base image and npm dependencies; it does not publish an image.
+The build only creates the local image. Init prepares `input/` and `output/` and writes the
+local image ID to `.env`. You do not need to edit `compose.yaml` or `sandbox.config.json`.
+The first build usually downloads the base image and npm dependencies; nothing is published.
 
-On Linux, if `id -u` or `id -g` differs from 1000, set `EXCEL2DMN_UID` and
-`EXCEL2DMN_GID` in `.env` to those numeric values so the container can write the results.
-For an update, fetch the new tag or commit, check it out, and rebuild. Routine conversions do
-not rebuild or pull the image.
+**Which file does what?**
+
+- `Dockerfile` builds the image. It does not configure the local workspace.
+- `compose.yaml` defines the Sandbox mounts and isolation. Compose picks it up automatically
+  when you run from the kit directory; no `-f` flag is needed.
+- `.env` is managed by init. It pins the image ID and sets Unix UID/GID defaults when needed.
+- `sandbox.config.json` holds converter options (for example `{"platform":"camunda8"}`).
+  Leave it as `{}` for defaults, or pass `--config ./my-config.json` to init.
+
+If you used a different local image tag, pass it with `init --local-image TAG`. For an update,
+fetch the new tag or commit, check it out, rebuild, and rerun init to select the new image.
+Ordinary conversions do not rebuild or pull the image.
 
 ### 2. Run the converter
 

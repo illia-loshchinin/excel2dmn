@@ -43,7 +43,8 @@ check_engine() {
 }
 
 init_usage() {
-    printf '%s\n' "Usage: $0 init --image REGISTRY/IMAGE@sha256:DIGEST [--config FILE]" \
+    printf '%s\n' "Usage: $0 init [--local-image excel2dmn:local] [--config FILE]" \
+        "       $0 init --image REGISTRY/IMAGE@sha256:DIGEST [--config FILE]" \
         "       $0 init --archive excel2dmn-image.tar [--config FILE]" \
         "       $0 init --archive FILE --sha256 HASH --image-id sha256:ID [--config FILE]"
 }
@@ -54,12 +55,13 @@ is_id() {
 }
 
 initialize() {
-    image= archive= config= hash= expected=
+    image= local_image= archive= config= hash= expected=
     while [ "$#" -gt 0 ]; do
         case "$1" in -h|--help) init_usage; exit 0 ;; esac
         [ "$#" -ge 2 ] && [ -n "$2" ] || { init_usage >&2; exit 2; }
         case "$1" in
             --image) [ -z "$image" ] || fail "Pass one registry image."; image=$2 ;;
+            --local-image) [ -z "$local_image" ] || fail "Pass one local image."; local_image=$2 ;;
             --archive) [ -z "$archive" ] || fail "Pass one image archive."; archive=$2 ;;
             --config) [ -z "$config" ] || fail "Pass one config file."; config=$2 ;;
             --sha256) [ -z "$hash" ] || fail "Pass one archive checksum."; hash=$2 ;;
@@ -83,12 +85,13 @@ initialize() {
     newline='
 '
     if [ -n "$image" ]; then
-        [ -z "$archive$hash$expected" ] || fail "Choose either a registry image or an archive."
+        [ -z "$archive$local_image$hash$expected" ] || fail "Choose one image source: local, registry, or archive."
         case "$image" in *"$cr"*|*"$newline"*) fail "Invalid registry image." ;; esac
         printf '%s\n' "$image" | grep -Eq '^[a-z0-9][a-z0-9._:/-]*/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$' ||
             fail "Pass an approved registry/repository@sha256:digest, not a mutable tag."
         docker --context "$context" pull "$image"
     elif [ -n "$archive" ]; then
+        [ -z "$local_image" ] || fail "Choose one image source: local, registry, or archive."
         if "$windows"; then archive=$(cygpath -au "$archive"); fi
         case "$archive" in /*) ;; *) archive=$PWD/$archive ;; esac
         [ -f "$archive" ] && [ -r "$archive" ] && [ ! -L "$archive" ] || fail "Use a readable image archive."
@@ -115,11 +118,13 @@ initialize() {
         docker --context "$context" image load -i "$archive"
         image=$expected
     else
-        init_usage >&2
-        exit 2
+        [ -z "$hash$expected" ] || fail "Archive checksum options require --archive."
+        image=${local_image:-excel2dmn:local}
+        case "$image" in *"$cr"*|*"$newline"*) fail "Invalid local image reference." ;; esac
+        printf '%s\n' "$image" | grep -Eq '^[a-z0-9][a-z0-9._:/@-]*$' || fail "Invalid local image reference."
     fi
     details=$(docker --context "$context" image inspect --format '{{.Id}} {{.Os}}' -- "$image") ||
-        fail "The expected image is not installed."
+        fail "The image is not installed. For local setup, run: docker build -t excel2dmn:local ."
     details=${details%"$cr"}
     id=${details%% *}
     is_id "$id" && [ "${details#* }" = linux ] || fail "Expected an installed Linux image."

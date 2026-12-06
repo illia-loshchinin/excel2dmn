@@ -28,6 +28,21 @@ jobs:
           package-manager-cache: false
       - name: Generate the distribution license notices
         run: npm ci --ignore-scripts && npm run licenses:notices
+      - name: Verify setup from the existing local image
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit=$(mktemp -d "$RUNNER_TEMP/local kit.XXXXXX")
+          cp excel2dmn-sandbox.sh compose.yaml sandbox.config.json "$kit/"
+          bash "$kit/excel2dmn-sandbox.sh" init
+          id=$(docker image inspect --format '{{.Id}}' excel2dmn:local)
+          grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=$id" "$kit/.env"
+          test -d "$kit/input"
+          test -d "$kit/output"
+          cmp sandbox.config.json "$kit/sandbox.config.json"
+          cp test/fixtures/shipping_rates_DMN.xlsx "$kit/input/Rules.xlsx"
+          (cd "$kit" && docker compose run --rm convert Rules.xlsx)
+          test "$(find "$kit/output/Rules.dmn" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
       - name: Package the exact image and validate offline restore
         shell: bash
         run: |
