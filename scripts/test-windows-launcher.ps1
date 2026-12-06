@@ -29,6 +29,14 @@ public static class DockerStub {
             if (mode == "missing") return 1;
             Console.WriteLine("sha256:" + new String('a',64)); return 0;
         }
+        if (args[2] == "compose") {
+            File.WriteAllLines(Environment.GetEnvironmentVariable("EXCEL2DMN_TEST_DOCKER_ARGV"),
+                args.Concat(new [] {
+                    Environment.GetEnvironmentVariable("EXCEL2DMN_INPUT_FILE"),
+                    Environment.GetEnvironmentVariable("EXCEL2DMN_OUTPUT_DIR")
+                }));
+            return mode == "fail" ? 9 : 0;
+        }
         if (args[2] == "run") {
             File.WriteAllLines(Environment.GetEnvironmentVariable("EXCEL2DMN_TEST_DOCKER_ARGV"), args);
             return mode == "fail" ? 9 : 0;
@@ -88,11 +96,38 @@ public static class DockerStub {
     if (@(Get-ChildItem -LiteralPath $root -Directory).Count -ne 2) {
         throw 'Expected two distinct output directories and no output for rejected inputs.'
     }
-    Write-Output 'Windows launcher argument and failure contract passed (Docker stub).'
+    $composeLauncher = Join-Path (Split-Path -Parent $PSScriptRoot) 'excel2dmn-sandbox.ps1'
+    $env:EXCEL2DMN_TEST_DOCKER_MODE = 'ok'
+    $env:EXCEL2DMN_INPUT_FILE = 'caller-input'
+    $env:EXCEL2DMN_OUTPUT_DIR = 'caller-output'
+    $null = & $composeLauncher $workbook
+    if ($LASTEXITCODE -ne 0) { throw 'Compose launcher default path failed.' }
+    $argv = @(Get-Content -LiteralPath $env:EXCEL2DMN_TEST_DOCKER_ARGV)
+    $prefix = @('--context', 'desktop-linux', 'compose', '-f', 'compose.yaml', 'run', '--rm', 'convert')
+    $defaultOut = Join-Path $root 'shipping rules.dmn'
+    if (($argv -join '|') -cne (($prefix + @($workbook, $defaultOut)) -join '|')) {
+        throw 'Workbook or default output was not forwarded through Compose.'
+    }
+    $chosenOut = Join-Path $root 'custom output'
+    $null = & $composeLauncher $workbook -OutDir $chosenOut -Platform camunda8
+    if ($LASTEXITCODE -ne 0) { throw 'Compose launcher explicit path failed.' }
+    $argv = @(Get-Content -LiteralPath $env:EXCEL2DMN_TEST_DOCKER_ARGV)
+    if (($argv -join '|') -cne (($prefix + @('--platform', 'camunda8', $workbook, $chosenOut)) -join '|')) {
+        throw 'Explicit output or platform was not forwarded through Compose.'
+    }
+    if ($env:EXCEL2DMN_INPUT_FILE -ne 'caller-input' -or $env:EXCEL2DMN_OUTPUT_DIR -ne 'caller-output') {
+        throw 'Compose launcher modified the caller environment.'
+    }
+    Remove-Item -LiteralPath $env:EXCEL2DMN_TEST_DOCKER_ARGV
+    $null = & $composeLauncher $workbook -OutDir $root
+    if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $env:EXCEL2DMN_TEST_DOCKER_ARGV)) {
+        throw 'Compose launcher accepted an output folder containing the input.'
+    }
+    Write-Output 'Windows launcher and Compose argument contracts passed (Docker stub).'
     exit 0
 }
 finally {
     $env:PATH = $oldPath
-    Remove-Item Env:EXCEL2DMN_TEST_DOCKER_ARGV,Env:EXCEL2DMN_TEST_DOCKER_MODE -ErrorAction SilentlyContinue
+    Remove-Item Env:EXCEL2DMN_TEST_DOCKER_ARGV,Env:EXCEL2DMN_TEST_DOCKER_MODE,Env:EXCEL2DMN_INPUT_FILE,Env:EXCEL2DMN_OUTPUT_DIR -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Recurse -Force
 }

@@ -13,7 +13,7 @@ case "$#" in
     *) fail "Usage: convert [--platform camunda7|camunda8]" ;;
 esac
 [ "$(id -u)" -ne 0 ] || fail "Use a non-root container user."
-[ -f /input/workbook.xlsx ] || fail "Place an Excel workbook named input.xlsx beside compose.yaml."
+[ -f /input/workbook.xlsx ] || fail "Provide a regular Excel workbook to the Sandbox."
 [ -f /input/config.json ] || fail "Keep sandbox.config.json beside compose.yaml ({} for defaults)."
 
 umask 077
@@ -25,4 +25,4 @@ node /app/bin/excel2dmn.js convert /input/workbook.xlsx --out-dir "$stage" --con
 # GNU mv is part of the Debian image; never replace any existing result.
 mv -T -n -- "$stage" "$result"
 [ ! -d "$stage" ] || fail "Could not publish output; the destination already exists."
-printf 'Output directory: output/%s\n' "${result##*/}"
+printf 'Result folder: %s\n' "${result##*/}"

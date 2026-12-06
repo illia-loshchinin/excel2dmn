@@ -18,7 +18,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=512
     volumes:
       - type: bind
-        source: ./input.xlsx
+        source: ${EXCEL2DMN_INPUT_FILE:-./input.xlsx}
         target: /input/workbook.xlsx
         read_only: true
         bind:
@@ -30,7 +30,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ./output
+        source: ${EXCEL2DMN_OUTPUT_DIR:-./output}
         target: /output
         bind:
           create_host_path: false

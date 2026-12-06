@@ -92,17 +92,21 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), replace `input.xlsx` in the
-Sandbox folder and run:
+After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), pass an Excel file:
 
-```sh
-docker compose run --rm convert
+```powershell
+.\excel2dmn-sandbox.ps1 "C:\Work\Rules.xlsx"                  # Windows
 ```
 
-DMN files appear in a new `output/run.*` folder. Use `sandbox.config.json` for persistent
-converter settings or append `--platform camunda8` for one run. The workbook and config are
-read-only, and the container runs without network access. The
-[Docker guide](./docs/DOCKER-SANDBOX.md) also covers offline installation and plain `docker run`.
+```sh
+sh ./excel2dmn-sandbox.sh "/work/Rules.xlsx"                   # Linux/macOS
+```
+
+The DMN files go to `Rules.dmn/run.*` beside the workbook. Use `-OutDir` (PowerShell) or
+`--out-dir` (shell) to choose another folder. Change persistent converter settings in
+`sandbox.config.json`; no per-run edits to `compose.yaml` are needed. The workbook and config
+are read-only and the container runs offline. See the [Docker guide](./docs/DOCKER-SANDBOX.md)
+for offline installation and direct Compose or Docker usage.
 
 ---
 

@@ -86,10 +86,15 @@ jobs:
           assert s["user"] == f"{os.getuid()}:{os.getgid()}"
           mounts = {m["target"]: m for m in s["volumes"]}
           assert set(mounts) == {"/input/workbook.xlsx", "/input/config.json", "/output"}
-          assert all(m["type"] == "bind" and not m["bind"]["create_host_path"] for m in mounts.values())
+          assert all(m["type"] == "bind" and not m.get("bind", {}).get("create_host_path", False) for m in mounts.values())
           assert mounts["/input/workbook.xlsx"]["read_only"] and mounts["/input/config.json"]["read_only"]
           assert not mounts["/output"].get("read_only", False)
           '
+          if EXCEL2DMN_INPUT_FILE="$project/missing.xlsx" docker compose run --rm convert; then
+            echo "unexpected success for a missing workbook" >&2
+            exit 1
+          fi
+          test ! -e "$project/missing.xlsx"
           docker compose run --rm convert
           sha256sum -c before.sha256
           test "$(find output -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
@@ -107,6 +112,20 @@ jobs:
           test "$(find output -type d -name 'run.*' | wc -l)" -eq 2
           test -z "$(find output -name '.pending.*' -print)"
           test "$(find output -name '*SHIPPING_RATES.dmn' -type f | wc -l)" -eq 2
+          cp "$bundle/excel2dmn-sandbox.sh" "$project/"
+          workbooks=$(mktemp -d "$RUNNER_TEMP/workbooks.XXXXXX")
+          git_fixture="$GITHUB_WORKSPACE/test/fixtures/shipping_rates_DMN.xlsx"
+          cp "$git_fixture" "$workbooks/shipping rules.xlsx"
+          cd "$workbooks"
+          sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx'
+          test "$(find 'shipping rules.dmn' -name configured-SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx' --out-dir 'chosen output' --platform camunda8
+          grep -F 'executionPlatform="Camunda Cloud"' 'chosen output'/run.*/configured-SHIPPING_RATES.dmn
+          cmp "$git_fixture" 'shipping rules.xlsx'
+          if sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx' --out-dir .; then
+            echo "unexpected broad output mount" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: excel2dmn-sandbox-linux-${{ matrix.arch }}
@@ -125,7 +144,7 @@ jobs:
       - name: Parse PowerShell scripts with Windows PowerShell
         shell: powershell
         run: |
-          foreach ($script in @('scripts/docker-convert.ps1', 'scripts/docker-desktop-smoke.ps1')) {
+          foreach ($script in @('scripts/docker-convert.ps1', 'scripts/docker-desktop-smoke.ps1', 'excel2dmn-sandbox.ps1')) {
             $tokens = $errors = $null
             $path = (Resolve-Path -LiteralPath $script).Path
             $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
