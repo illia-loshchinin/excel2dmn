@@ -6,8 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-06
+
 ### Added
 
+- Run Excel-to-DMN conversion from the source checkout in an isolated Docker container without Docker Compose. The wrapper mounts one workbook read-only, writes to a fresh sibling directory, and runs without networking. CI verifies both Camunda targets with a synthetic workbook.
 - Releases now create the GitHub Release automatically, with the package tarball and signed [SLSA](https://slsa.dev/) Build L3 provenance (`.intoto.jsonl`) attached. The npm package is published from that same tarball. The Release workflow can also be run by hand for an existing tag to attach provenance to an older release without republishing.
 - Property-based round-trip tests (fast-check): arbitrary rule descriptions, labels and FEEL string literals survive DMN → model → DMN unchanged, and rebuilding is byte-stable.
 
@@ -140,7 +143,9 @@ Tagged, but the release workflow failed and the version never reached npm.
 - `excel2dmn import` reverse converter (DMN → xlsx), byte-identical round-trip.
 - Config file + CLI, JSON Schema for the intermediate model.
 
-[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.5...v1.0.0
 [0.1.5]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.2...v0.1.3
