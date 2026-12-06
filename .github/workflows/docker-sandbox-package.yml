@@ -71,47 +71,51 @@ jobs:
           set -euo pipefail
           bundle="$RUNNER_TEMP/excel2dmn-sandbox"
           project=$(mktemp -d "$RUNNER_TEMP/compose kit.XXXXXX")
-          mkdir "$project/output"
+          mkdir "$project/input" "$project/output"
           cp "$bundle/compose.yaml" "$bundle/.env" "$bundle/sandbox.config.json" "$project/"
           printf 'EXCEL2DMN_UID=%s\nEXCEL2DMN_GID=%s\n' "$(id -u)" "$(id -g)" >> "$project/.env"
-          cp test/fixtures/shipping_rates_DMN.xlsx "$project/input.xlsx"
+          cp test/fixtures/shipping_rates_DMN.xlsx "$project/input/Shipping Rates.xlsx"
           cd "$project"
-          sha256sum input.xlsx sandbox.config.json > before.sha256
+          sha256sum 'input/Shipping Rates.xlsx' sandbox.config.json > before.sha256
           docker compose config --format json > compose.resolved.json
           python3 -c '
           import json, os
-          s = json.load(open("compose.resolved.json"))["services"]["convert"]
-          assert s["pull_policy"] == "never" and s["network_mode"] == "none"
-          assert s["read_only"] and s["init"] and s["cap_drop"] == ["ALL"]
-          assert s["user"] == f"{os.getuid()}:{os.getgid()}"
-          mounts = {m["target"]: m for m in s["volumes"]}
-          assert set(mounts) == {"/input/workbook.xlsx", "/input/config.json", "/output"}
-          assert all(m["type"] == "bind" and not m.get("bind", {}).get("create_host_path", False) for m in mounts.values())
-          assert mounts["/input/workbook.xlsx"]["read_only"] and mounts["/input/config.json"]["read_only"]
-          assert not mounts["/output"].get("read_only", False)
+          model = json.load(open("compose.resolved.json"))["services"]
+          for name, target in [("convert", "/input/inbox"), ("convert-file", "/input/workbook.xlsx")]:
+              s = model[name]
+              assert s["pull_policy"] == "never" and s["network_mode"] == "none"
+              assert s["read_only"] and s["init"] and s["cap_drop"] == ["ALL"]
+              assert s["user"] == f"{os.getuid()}:{os.getgid()}"
+              mounts = {m["target"]: m for m in s["volumes"]}
+              assert set(mounts) == {target, "/input/config.json", "/output"}
+              assert all(m["type"] == "bind" and not m.get("bind", {}).get("create_host_path", False) for m in mounts.values())
+              assert mounts[target]["read_only"] and mounts["/input/config.json"]["read_only"]
+              assert not mounts["/output"].get("read_only", False)
           '
-          if EXCEL2DMN_INPUT_FILE="$project/missing.xlsx" docker compose run --rm convert; then
-            echo "unexpected success for a missing workbook" >&2
-            exit 1
-          fi
-          test ! -e "$project/missing.xlsx"
-          docker compose run --rm convert
+          cp 'input/Shipping Rates.xlsx' outside.xlsx
+          for invalid in missing.xlsx ../outside.xlsx; do
+            if docker compose run --rm convert "$invalid"; then exit 1; fi
+          done
+          if docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir '../escape'; then exit 1; fi
+          test ! -e "$project/escape"
+          test ! -e "$project/input/missing.xlsx"
+          ln -s /tmp output/link
+          if docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir 'link/escape'; then exit 1; fi
+          docker compose run --rm convert 'Shipping Rates.xlsx'
           sha256sum -c before.sha256
-          test "$(find output -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          test "$(find 'output/Shipping Rates.dmn' -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
           printf '%s\n' '{"platform":"camunda7","output":{"fileNameTemplate":"configured-<decisionId>.dmn"}}' > sandbox.config.json
-          sha256sum input.xlsx sandbox.config.json > before-configured.sha256
-          docker compose run --rm convert --platform camunda8
+          sha256sum 'input/Shipping Rates.xlsx' sandbox.config.json > before-configured.sha256
+          docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir 'reports/month one' --platform camunda8
           sha256sum -c before-configured.sha256
-          test "$(find output -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
-          test "$(grep -l 'executionPlatform="Camunda Cloud"' output/run.*/configured-SHIPPING_RATES.dmn | wc -l)" -eq 1
-          printf 'not a workbook\n' > input.xlsx
-          if docker compose run --rm convert; then
-            echo "unexpected success for corrupt workbook" >&2
-            exit 1
-          fi
+          test "$(find 'output/Shipping Rates.dmn' -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          grep -F 'executionPlatform="Camunda Cloud"' 'output/reports/month one'/run.*/configured-SHIPPING_RATES.dmn
+          printf 'not a workbook\n' > input/corrupt.xlsx
+          if docker compose run --rm convert corrupt.xlsx; then exit 1; fi
           test "$(find output -type d -name 'run.*' | wc -l)" -eq 2
           test -z "$(find output -name '.pending.*' -print)"
           test "$(find output -name '*SHIPPING_RATES.dmn' -type f | wc -l)" -eq 2
+          sha256sum -c before-configured.sha256
           cp "$bundle/excel2dmn-sandbox.sh" "$project/"
           workbooks=$(mktemp -d "$RUNNER_TEMP/workbooks.XXXXXX")
           git_fixture="$GITHUB_WORKSPACE/test/fixtures/shipping_rates_DMN.xlsx"

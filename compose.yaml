@@ -1,21 +1,45 @@
 name: excel2dmn-sandbox
+x-sandbox: &sandbox
+  image: ${EXCEL2DMN_SANDBOX_IMAGE:?Set the approved image digest or local ID in .env}
+  command: []
+  pull_policy: never
+  init: true
+  user: ${EXCEL2DMN_UID:-1000}:${EXCEL2DMN_GID:-1000}
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 768m
+  pids_limit: 64
+  cpus: 1.0
+  environment:
+    NODE_OPTIONS: --max-old-space-size=512
 services:
   convert:
-    image: ${EXCEL2DMN_SANDBOX_IMAGE:?Set the approved image digest or local ID in .env}
-    pull_policy: never
-    entrypoint: ['/bin/sh', '/app/bin/docker-compose-entrypoint.sh']
-    command: []
-    init: true
-    user: ${EXCEL2DMN_UID:-1000}:${EXCEL2DMN_GID:-1000}
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    mem_limit: 768m
-    pids_limit: 64
-    cpus: 1.0
-    environment:
-      NODE_OPTIONS: --max-old-space-size=512
+    <<: *sandbox
+    entrypoint: ['/bin/sh', '/app/bin/docker-compose-entrypoint.sh', 'workspace']
+    volumes:
+      - type: bind
+        source: ./input
+        target: /input/inbox
+        read_only: true
+        bind:
+          create_host_path: false
+      - &config
+        type: bind
+        source: ./sandbox.config.json
+        target: /input/config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./output
+        target: /output
+        bind:
+          create_host_path: false
+  convert-file:
+    <<: *sandbox
+    entrypoint: ['/bin/sh', '/app/bin/docker-compose-entrypoint.sh', 'file']
     volumes:
       - type: bind
         source: ${EXCEL2DMN_INPUT_FILE:-./input.xlsx}
@@ -23,12 +47,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ./sandbox.config.json
-        target: /input/config.json
-        read_only: true
-        bind:
-          create_host_path: false
+      - *config
       - type: bind
         source: ${EXCEL2DMN_OUTPUT_DIR:-./output}
         target: /output

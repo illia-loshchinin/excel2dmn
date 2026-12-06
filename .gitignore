@@ -21,4 +21,5 @@ coverage/
 # Local Docker Sandbox settings, input and results
 /.env
 /input.xlsx
+/input/
 /output/

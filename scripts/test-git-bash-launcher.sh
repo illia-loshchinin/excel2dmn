@@ -34,13 +34,13 @@ input=$(cygpath -am 'Shipping Rules.xlsx')
 default=$(cygpath -am 'Shipping Rules.dmn')
 actual=$tmp/expected
 bash "$repo/excel2dmn-sandbox.sh" "$input"
-printf '%s\n' --context desktop-linux compose -f compose.yaml run --rm convert "$input" "$default" > "$actual"
+printf '%s\n' --context desktop-linux compose -f compose.yaml run --rm convert-file "$input" "$default" > "$actual"
 diff -u "$actual" "$SANDBOX_TEST_LOG"
 [ -d 'Shipping Rules.dmn' ]
 
 custom=$(cygpath -am 'DMN exports')
 bash "$repo/excel2dmn-sandbox.sh" 'Shipping Rules.xlsx' --out-dir "$custom" --platform camunda8
-printf '%s\n' --context desktop-linux compose -f compose.yaml run --rm convert --platform camunda8 "$input" "$custom" > "$actual"
+printf '%s\n' --context desktop-linux compose -f compose.yaml run --rm convert-file --platform camunda8 "$input" "$custom" > "$actual"
 diff -u "$actual" "$SANDBOX_TEST_LOG"
 [ -d 'DMN exports' ]
 

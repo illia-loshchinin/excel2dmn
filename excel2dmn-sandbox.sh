@@ -104,4 +104,4 @@ export EXCEL2DMN_INPUT_FILE="$mount_input" EXCEL2DMN_OUTPUT_DIR="$mount_dest"
 set --
 if [ -n "$platform" ]; then set -- --platform "$platform"; fi
 cd -- "$root"
-exec docker --context "$context" compose -f compose.yaml run --rm convert "$@"
+exec docker --context "$context" compose -f compose.yaml run --rm convert-file "$@"

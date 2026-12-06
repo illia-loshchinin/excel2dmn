@@ -92,18 +92,17 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), use the same command
-on Windows (Git Bash), macOS, or Linux:
+After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), put the workbook in
+the kit's `input/` folder:
 
-```bash
-bash ./excel2dmn-sandbox.sh "Rules.xlsx"
+```sh
+docker compose run --rm convert "Rules.xlsx"
+docker compose run --rm convert "Rules.xlsx" --out-dir "reports"
 ```
 
-The DMN files go to `Rules.dmn/run.*` beside the workbook. Use `--out-dir` to choose another
-folder. Change persistent converter settings in `sandbox.config.json`; no per-run edits
-to `compose.yaml` are needed. The workbook and config are read-only and the container
-runs offline. See the [Docker guide](./docs/DOCKER-SANDBOX.md) for offline installation
-and direct Compose or Docker usage.
+Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
+example. The container runs offline, with the input and config mounted read-only. For arbitrary
+host paths, use the [optional Bash launcher](./docs/DOCKER-SANDBOX.md#arbitrary-host-paths-optional-bash-launcher).
 
 ---
 
