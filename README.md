@@ -92,36 +92,17 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-Run Excel-to-DMN on a workstation using Docker. Node.js and the converter's npm dependencies
-stay inside the image; no host Node.js, npm packages, Docker Compose, or backend is needed.
-Use a trusted workbook and an approved local Docker Engine with standard UID/GID mapping,
-from a non-root Unix shell (no `sudo`).
+After the [one-time setup](./docs/DOCKER-SANDBOX.md#one-time-setup), replace `input.xlsx` in the
+Sandbox folder and run:
 
 ```sh
-docker build -t excel2dmn:local .
-demo_dir=$(mktemp -d)
-cp test/fixtures/shipping_rates_DMN.xlsx "$demo_dir/rules.xlsx"
-./scripts/docker-convert.sh "$demo_dir/rules.xlsx"
-./scripts/docker-convert.sh "$demo_dir/rules.xlsx" camunda8
+docker compose run --rm convert
 ```
 
-The first conversion targets Camunda 7; the second targets Camunda 8. Each prints an
-`Output directory:` path to a fresh `rules.dmn.XXXXXX/` folder next to the workbook containing
-`SHIPPING_RATES.dmn`. For your own workbook, pass its path instead. Reruns leave the input and
-previous exports untouched. Use output only if the script exits successfully.
-
-- **Build vs. run:** Build from a trusted checkout; the initial build needs registry and npm
-  access. The local image tag is mutable. Conversion never builds or pulls an image, runs
-  without networking, and mounts only the workbook (read-only) and the new output folder.
-- **Supported setup:** Local Unix-socket context with `DOCKER_HOST` unset. Rootless Docker,
-  userns-remap and remote contexts are unsupported. Input paths can contain spaces but not
-  commas, double quotes or line breaks. The workbook’s directory must be writable.
-- **Scope:** This wrapper converts with built-in defaults. Use the native CLI for custom config,
-  templates or import. Use trusted workbooks; container isolation and resource limits are not
-  a guarantee for hostile files. Keep sensitive data and output out of Git and public CI.
-
-Docker reduces what the converter can access; it does not replace your organization's
-approval for the image, its dependencies, or the data you process.
+DMN files appear in a new `output/run.*` folder. Use `sandbox.config.json` for persistent
+converter settings or append `--platform camunda8` for one run. The workbook and config are
+read-only, and the container runs without network access. The
+[Docker guide](./docs/DOCKER-SANDBOX.md) also covers offline installation and plain `docker run`.
 
 ---
 

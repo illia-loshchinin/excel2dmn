@@ -1,36 +1,56 @@
 # Excel2DMN Docker Sandbox
 
-`docker run` is the primary interface. The same Linux image and container paths work on
-Windows, Linux and macOS. No host Node.js, npm, WSL shell, or wrapper script is required.
-
-- **Windows:** Local Docker Desktop in Linux container mode. Use `1000:1000` for `--user`.
-- **Linux/macOS:** Approved local Docker with standard UID/GID mapping. Use the numeric
-  values from `id -u` and `id -g` for `--user`.
-
-Choose `linux/amd64` for Intel/AMD or `linux/arm64` for ARM64, including Apple Silicon.
-Use the organization's approved local Docker engine. Check the context before running:
-bind source paths refer to the Docker host. Do not use a remote context or `DOCKER_HOST`.
-
-## Get the image once
-
-For a registry, use the approved **registry hostname, repository path and digest**. If your
-registry is a proxy, use the path defined by its administrator.
-A pull-through proxy only retrieves an image if that image exists at a supported, permitted
-upstream. Once the approved image has been published, the source checkout is not needed:
+Replace `input.xlsx` in your Sandbox folder, then run:
 
 ```sh
-docker pull "REGISTRY/PROJECT/excel2dmn@sha256:DIGEST"
+docker compose run --rm convert
 ```
 
-For offline delivery, first verify the bundle against the checksum or signature from your
-approved delivery channel, then extract it and run `docker load -i excel2dmn-image.tar`.
-Use the image ID in `image-id.txt`. A checksum inside the bundle is not a signature.
-The registry publication is a separate release step. CI artifacts are test builds.
+Each successful conversion writes to a new `output/run.*` directory. No Node.js, npm, WSL shell,
+or host script is required. Use a local Docker Engine with the Compose plugin, or Docker
+Desktop in Linux container mode on Windows or macOS. Check with `docker compose version`.
 
-## Convert an Excel workbook
+## One-time setup
+
+Get the verified Sandbox kit for your architecture: `amd64` for Intel/AMD or `arm64` for ARM64,
+including Apple Silicon. Keep `compose.yaml`, `.env`, `sandbox.config.json`, and the dedicated
+`output/` folder together. Open your terminal in that folder.
+
+- **Offline kit:** After verifying the archive against the checksum or signature from your
+  approved delivery channel, extract it and run `docker load -i excel2dmn-image.tar` once.
+  The supplied `.env` already points to the exact image ID. An internal checksum manifest
+  detects corruption; it is not itself a signature.
+- **Registry:** Pull the approved `REGISTRY/PROJECT/excel2dmn@sha256:DIGEST` using `docker pull`
+  and put that same reference in `.env` as `EXCEL2DMN_SANDBOX_IMAGE`. If you use a registry
+  proxy, use the reference issued by its administrator. Set up the kit from a trusted copy.
+- **From source, for development:** Run `docker build -t excel2dmn:local .`, set
+  `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a local `.env`, and create `output/` once.
+
+On Linux, set `EXCEL2DMN_UID` and `EXCEL2DMN_GID` in `.env` to the numbers from `id -u` and
+`id -g` if they differ from 1000. On Docker Desktop try the kit defaults; if macOS refuses
+to write, set your numeric IDs the same way. Use a dedicated local folder you control.
+Do not use a remote Docker context, a globally writable directory, or `DOCKER_HOST`.
+
+## Choose Camunda or other converter settings
+
+The included `sandbox.config.json` is `{}`: all converter defaults, including Camunda 7.
+Edit this trusted JSON file once to set persistent options. For a one-time platform change:
+
+```sh
+docker compose run --rm convert --platform camunda8
+```
+
+`compose.yaml` contains the isolation settings. It mounts the workbook and config read-only,
+mounts only the dedicated output folder for writes, and runs without networking, root,
+or image pulls. It does not publish ports or start a service that stays running. It creates
+results in a temporary directory, then publishes them on success. Use only `run.*` folders
+as results. The container can access previous exports still in `output/`; keep unrelated
+files out of it. Isolation reduces access but is not a guarantee for hostile files.
+
+## Advanced: run with plain Docker
 
 Create a **new empty output directory** on the host. Replace the uppercase placeholders with
-absolute paths, the numeric user from the table, and the same image reference used above.
+absolute paths, the same numeric UID:GID described above, and the approved image reference.
 On Windows use paths such as `C:\Work\Rules.xlsx` and `C:\Work\rules-dmn`. Run the following
 as one line in PowerShell, bash or zsh:
 
@@ -72,11 +92,13 @@ For registry delivery substitute the approved digest reference for the value fro
 
 ## Verification before a workstation rollout
 
-Linux CI runs raw Docker with a read-only config, and verifies archive restore by ID on amd64
-and arm64.
+Linux CI tests Compose and raw Docker on amd64 and arm64 using a reloaded offline image.
 Windows CI checks script syntax and native arguments with a Docker stub. Full Docker Desktop
 verification requires the target setup.
-Run `scripts/docker-desktop-smoke.ps1 -Image <approved image ID or repository digest>` from the
+For Compose, repeat the two quickstart commands using the repository's synthetic workbook,
+`test/fixtures/shipping_rates_DMN.xlsx`, copied to `input.xlsx`. Confirm two distinct directories
+and unchanged inputs. For the optional launcher, run
+`scripts/docker-desktop-smoke.ps1 -Image <approved image ID or repository digest>` from the
 source checkout on a Windows machine with a preinstalled image. It uses only a bundled
 synthetic workbook. Repeat the two sample conversions on a Mac with Docker Desktop, confirming
 read-only input, unique output folders and both Camunda variants. Record host, Docker version,

@@ -14,9 +14,13 @@ docker image save --output "$dist/excel2dmn-image.tar" "$image_id"
 printf '%s\n' "$image_id" > "$dist/image-id.txt"
 printf '%s\n' "$platform" > "$dist/platform.txt"
 git rev-parse HEAD > "$dist/source-commit.txt"
+printf 'EXCEL2DMN_SANDBOX_IMAGE=%s\n' "$image_id" > "$dist/.env"
+mkdir -- "$dist/output"
+printf 'Converted DMN files are placed in new run.* directories here.\n' > "$dist/output/README.txt"
+cp compose.yaml sandbox.config.json "$dist/"
 cp scripts/docker-convert.sh scripts/docker-convert.ps1 LICENSE THIRD-PARTY-NOTICES.txt "$dist/"
 cp docs/DOCKER-SANDBOX.md "$dist/README.md"
 (
     cd -- "$dist"
-    sha256sum excel2dmn-image.tar image-id.txt platform.txt source-commit.txt docker-convert.sh docker-convert.ps1 README.md LICENSE THIRD-PARTY-NOTICES.txt > SHA256SUMS
+    sha256sum .env compose.yaml sandbox.config.json output/README.txt excel2dmn-image.tar image-id.txt platform.txt source-commit.txt docker-convert.sh docker-convert.ps1 README.md LICENSE THIRD-PARTY-NOTICES.txt > SHA256SUMS
 )

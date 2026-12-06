@@ -17,3 +17,8 @@ Thumbs.db
 # Generated (regenerate via: npm run licenses:notices)
 THIRD-PARTY-NOTICES.txt
 coverage/
+
+# Local Docker Sandbox settings, input and results
+/.env
+/input.xlsx
+/output/
