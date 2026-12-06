@@ -28,21 +28,29 @@ jobs:
           package-manager-cache: false
       - name: Generate the distribution license notices
         run: npm ci --ignore-scripts && npm run licenses:notices
-      - name: Verify setup from the existing local image
+      - name: Verify interactive and non-interactive local setup
         shell: bash
         run: |
           set -euo pipefail
           kit=$(mktemp -d "$RUNNER_TEMP/local kit.XXXXXX")
-          cp excel2dmn-sandbox.sh compose.yaml sandbox.config.json "$kit/"
-          bash "$kit/excel2dmn-sandbox.sh" init
-          id=$(docker image inspect --format '{{.Id}}' excel2dmn:local)
+          git archive --format=tar HEAD | tar -xf - -C "$kit"
+          bash "$kit/excel2dmn-sandbox.sh" init --build
+          id=$(docker image inspect --format '{{.Id}}' excel2dmn-sandbox:local)
           grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=$id" "$kit/.env"
           test -d "$kit/input"
           test -d "$kit/output"
           cmp sandbox.config.json "$kit/sandbox.config.json"
+          # Defaults from a real terminal: local build, keep the current config.
+          printf '\n\n' > "$kit/answers"
+          timeout 90s script -qec "bash '$kit/excel2dmn-sandbox.sh' init" /dev/null < "$kit/answers" > "$kit/wizard.log" ||
+            { cat "$kit/wizard.log" >&2; exit 1; }
+          grep -F 'Image source [1]:' "$kit/wizard.log"
+          grep -F 'Config JSON path' "$kit/wizard.log"
+          test "$(grep -c '^EXCEL2DMN_SANDBOX_IMAGE=' "$kit/.env")" -eq 1
           cp test/fixtures/shipping_rates_DMN.xlsx "$kit/input/Rules.xlsx"
           (cd "$kit" && docker compose run --rm convert Rules.xlsx)
           test "$(find "$kit/output/Rules.dmn" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          docker image rm excel2dmn-sandbox:local
       - name: Package the exact image and validate offline restore
         shell: bash
         run: |

@@ -32,20 +32,21 @@ Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `
 git switch --detach RELEASE_TAG
 ```
 
-Then build and initialize the version you chose (use Git Bash on Windows):
+Then run the setup wizard (use Git Bash on Windows):
 
 ```bash
-docker build -t excel2dmn:local .
 bash ./excel2dmn-sandbox.sh init
 ```
 
-The build only creates the local image. Init prepares `input/` and `output/` and writes the
-local image ID to `.env`. You do not need to edit `compose.yaml` or `sandbox.config.json`.
-The first build usually downloads the base image and npm dependencies; nothing is published.
+Press Enter to build the local image and Enter again to keep the default converter config.
+Init runs Docker build, names the image `excel2dmn-sandbox:local`, prepares `input/` and
+`output/`, and pins the image ID in `.env`. You do not need to edit `compose.yaml` or
+`sandbox.config.json`. The first build usually downloads the base image and npm dependencies;
+nothing is published. For automation, use `bash ./excel2dmn-sandbox.sh init --build`.
 
 **Which file does what?**
 
-- `Dockerfile` builds the image. It does not configure the local workspace.
+- `Dockerfile` builds the image; init calls Docker using this file.
 - `compose.yaml` defines the Sandbox mounts and isolation. Compose picks it up automatically
   when you run from the kit directory; no `-f` flag is needed.
 - `.env` is managed by init. It pins the image ID and sets Unix UID/GID defaults when needed.
@@ -53,7 +54,7 @@ The first build usually downloads the base image and npm dependencies; nothing i
   Leave it as `{}` for defaults, or pass `--config ./my-config.json` to init.
 
 If you used a different local image tag, pass it with `init --local-image TAG`. For an update,
-fetch the new tag or commit, check it out, rebuild, and rerun init to select the new image.
+fetch the new tag or commit, check it out, and rerun init with the local build option.
 Ordinary conversions do not rebuild or pull the image.
 
 ### 2. Run the converter
@@ -64,7 +65,8 @@ same computer.
 ### Alternatives: registry image or offline archive
 
 Get a trusted Sandbox kit for your architecture (`amd64` for Intel/AMD, `arm64` for ARM64).
-Open Bash in the kit directory (Git Bash on Windows). Run **one** of these:
+Open Bash in the kit directory (Git Bash on Windows), run `init` and choose the source,
+or pass an explicit option for an unattended setup:
 
 ```bash
 # Registry: substitute the approved full repository reference and digest.

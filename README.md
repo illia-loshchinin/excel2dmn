@@ -109,16 +109,17 @@ Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `
 git switch --detach RELEASE_TAG
 ```
 
-Then build and initialize the version you chose (use Git Bash on Windows):
+Then run the setup wizard (use Git Bash on Windows):
 
 ```bash
-docker build -t excel2dmn:local .
 bash ./excel2dmn-sandbox.sh init
 ```
 
-The build only creates the local image. Init prepares `input/` and `output/` and writes the
-local image ID to `.env`. You do not need to edit `compose.yaml` or `sandbox.config.json`.
-The first build usually downloads the base image and npm dependencies; nothing is published.
+Press Enter to build the local image and Enter again to keep the default converter config.
+Init runs Docker build, names the image `excel2dmn-sandbox:local`, prepares `input/` and
+`output/`, and pins the image ID in `.env`. You do not need to edit `compose.yaml` or
+`sandbox.config.json`. The first build usually downloads the base image and npm dependencies;
+nothing is published. For automation, use `bash ./excel2dmn-sandbox.sh init --build`.
 
 ### 2. Run the converter
 

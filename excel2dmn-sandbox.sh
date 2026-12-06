@@ -43,7 +43,7 @@ check_engine() {
 }
 
 init_usage() {
-    printf '%s\n' "Usage: $0 init [--local-image excel2dmn:local] [--config FILE]" \
+    printf '%s\n' "Usage: $0 init [--build | --local-image TAG] [--config FILE]" \
         "       $0 init --image REGISTRY/IMAGE@sha256:DIGEST [--config FILE]" \
         "       $0 init --archive excel2dmn-image.tar [--config FILE]" \
         "       $0 init --archive FILE --sha256 HASH --image-id sha256:ID [--config FILE]"
@@ -54,10 +54,59 @@ is_id() {
     printf '%s\n' "$1" | grep -Eq '^sha256:[0-9a-f]{64}$'
 }
 
+choose_image_source() {
+    default=1
+    if [ ! -f "$root/Dockerfile" ]; then
+        if [ -f "$root/excel2dmn-image.tar" ]; then default=2; else default=4; fi
+    fi
+    choice=$default
+    if [ -t 0 ] && [ -t 1 ]; then
+        printf '%s\n' 'Choose how to set up Excel2DMN Sandbox:' \
+            '  1. Build the image locally from this checkout' \
+            '  2. Load a verified offline TAR' \
+            '  3. Pull an approved registry image by digest' \
+            '  4. Use an existing local image'
+        while :; do
+            printf 'Image source [%s]: ' "$default"
+            IFS= read -r answer || fail "Setup cancelled."
+            choice=${answer:-$default}
+            case "$choice" in 1|2|3|4) break ;; *) printf 'Choose 1, 2, 3 or 4.\n' >&2 ;; esac
+        done
+        case "$choice" in
+            2)
+                printf 'Archive path [excel2dmn-image.tar from this kit]: '
+                IFS= read -r archive || fail "Setup cancelled."
+                ;;
+            3)
+                printf 'Registry image (repository@sha256:digest): '
+                IFS= read -r image || fail "Setup cancelled."
+                [ -n "$image" ] || fail "A registry digest is required."
+                ;;
+            4)
+                printf 'Local image [excel2dmn-sandbox:local]: '
+                IFS= read -r local_image || fail "Setup cancelled."
+                ;;
+        esac
+        if [ -z "$config" ]; then
+            printf 'Config JSON path [Enter to keep current/default settings]: '
+            IFS= read -r config || fail "Setup cancelled."
+        fi
+    fi
+    case "$choice" in
+        1) build=true ;;
+        2) archive=${archive:-$root/excel2dmn-image.tar} ;;
+        4) local_image=${local_image:-excel2dmn-sandbox:local} ;;
+    esac
+}
+
 initialize() {
     image= local_image= archive= config= hash= expected=
+    build=false
     while [ "$#" -gt 0 ]; do
-        case "$1" in -h|--help) init_usage; exit 0 ;; esac
+        case "$1" in
+            -h|--help) init_usage; exit 0 ;;
+            --build) ! "$build" || fail "Pass --build once."; build=true; shift; continue ;;
+        esac
         [ "$#" -ge 2 ] && [ -n "$2" ] || { init_usage >&2; exit 2; }
         case "$1" in
             --image) [ -z "$image" ] || fail "Pass one registry image."; image=$2 ;;
@@ -71,6 +120,10 @@ initialize() {
         shift 2
     done
     [ -f "$root/compose.yaml" ] || fail "Keep compose.yaml beside this launcher."
+    if ! "$build" && [ -z "$image$archive$local_image" ]; then
+        [ -z "$hash$expected" ] || fail "Archive checksum options require --archive."
+        choose_image_source
+    fi
     [ -z "${EXCEL2DMN_SANDBOX_IMAGE:-}" ] || fail "Unset EXCEL2DMN_SANDBOX_IMAGE so .env controls the kit."
     if [ -n "$config" ]; then
         [ -f "$config" ] && [ -r "$config" ] && [ ! -L "$config" ] || fail "Use a readable config file."
@@ -84,7 +137,12 @@ initialize() {
     docker --context "$context" compose version >/dev/null || fail "Docker Compose is required."
     newline='
 '
-    if [ -n "$image" ]; then
+    if "$build"; then
+        [ -z "$image$archive$local_image$hash$expected" ] || fail "Choose one image source: build, local, registry, or archive."
+        [ -f "$root/Dockerfile" ] || fail "Local build requires the source checkout containing Dockerfile."
+        image=excel2dmn-sandbox:local
+        (cd -- "$root" && docker --context "$context" build --tag "$image" .)
+    elif [ -n "$image" ]; then
         [ -z "$archive$local_image$hash$expected" ] || fail "Choose one image source: local, registry, or archive."
         case "$image" in *"$cr"*|*"$newline"*) fail "Invalid registry image." ;; esac
         printf '%s\n' "$image" | grep -Eq '^[a-z0-9][a-z0-9._:/-]*/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$' ||
@@ -119,12 +177,12 @@ initialize() {
         image=$expected
     else
         [ -z "$hash$expected" ] || fail "Archive checksum options require --archive."
-        image=${local_image:-excel2dmn:local}
+        image=$local_image
         case "$image" in *"$cr"*|*"$newline"*) fail "Invalid local image reference." ;; esac
         printf '%s\n' "$image" | grep -Eq '^[a-z0-9][a-z0-9._:/@-]*$' || fail "Invalid local image reference."
     fi
     details=$(docker --context "$context" image inspect --format '{{.Id}} {{.Os}}' -- "$image") ||
-        fail "The image is not installed. For local setup, run: docker build -t excel2dmn:local ."
+        fail "The image is not installed. In a source checkout, run init --build."
     details=${details%"$cr"}
     id=${details%% *}
     is_id "$id" && [ "${details#* }" = linux ] || fail "Expected an installed Linux image."
