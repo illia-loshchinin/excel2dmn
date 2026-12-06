@@ -1,0 +1,78 @@
+name: Docker Sandbox package
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-latest, arch: amd64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the hardened Docker launcher
+        run: ./scripts/docker-smoke.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Generate the distribution license notices
+        run: npm ci --ignore-scripts && npm run licenses:notices
+      - name: Package the exact image and validate offline restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/excel2dmn-sandbox"
+          ./scripts/package-docker-sandbox.sh "$bundle"
+          (cd "$bundle" && sha256sum -c SHA256SUMS)
+          test "$(cat "$bundle/platform.txt")" = 'linux/${{ matrix.arch }}'
+          id=$(cat "$bundle/image-id.txt")
+          docker image rm excel2dmn:local
+          if docker image inspect "$id" >/dev/null 2>&1; then
+            echo "The image was not removed; cannot verify a fresh load" >&2
+            exit 1
+          fi
+          docker load -i "$bundle/excel2dmn-image.tar"
+          test "$(docker image inspect --format '{{.Id}}' "$id")" = "$id"
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          EXCEL2DMN_SANDBOX_IMAGE="$id" "$bundle/docker-convert.sh" "$dir/shipping rates.xlsx" camunda8
+          cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          test "$(find "$dir" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: excel2dmn-sandbox-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/excel2dmn-sandbox
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-launcher-syntax:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Parse PowerShell scripts with Windows PowerShell
+        shell: powershell
+        run: |
+          foreach ($script in @('scripts/docker-convert.ps1', 'scripts/docker-desktop-smoke.ps1')) {
+            $tokens = $errors = $null
+            $path = (Resolve-Path -LiteralPath $script).Path
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+            if ($errors.Count -ne 0) { throw ($errors | Out-String) }
+          }
+      - name: Verify the Windows launcher native argument contract without Docker Desktop
+        shell: powershell
+        run: ./scripts/test-windows-launcher.ps1

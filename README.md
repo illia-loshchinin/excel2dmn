@@ -59,6 +59,8 @@ npx excel2dmn rules.xlsx
 
 ## Quickstart
 
+On Windows, macOS or Linux without host Node.js, see the [Docker Sandbox guide](./docs/DOCKER-SANDBOX.md).
+
 ```bash
 # 1. Scaffold a template, open it in Excel and fill in your rules
 excel2dmn init --name "Shipping Rate" -o shipping_DMN.xlsx

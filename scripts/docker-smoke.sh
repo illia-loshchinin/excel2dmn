@@ -34,6 +34,7 @@ sha256() {
 original_hash=$(sha256 "$workbook")
 
 "${d[@]}" build -t excel2dmn:local .
+image_id=$("${d[@]}" image inspect --format '{{.Id}}' excel2dmn:local)
 
 # Record the wrapper's NUL-delimited run arguments; forward all calls to the
 # actual local engine. The fixture and both output directories are synthetic.
@@ -105,15 +106,14 @@ cat >"$work/probe.js" <<'JS'
   }
   fs.writeFileSync("/output/write-probe", String(process.getuid()) + ":" + String(process.getgid()));
 JS
-python3 - "$real_docker" "$context" "$work" "$workbook" "$c7" "$c8" "$(id -u):$(id -g)" <<'PY'
+python3 - "$real_docker" "$context" "$work" "$workbook" "$c7" "$c8" "$(id -u):$(id -g)" "$image_id" <<'PY'
 from pathlib import Path
 import os
 import subprocess
 import sys
 
-docker, context, tmp, workbook, c7, c8, user = sys.argv[1:]
+docker, context, tmp, workbook, c7, c8, user, image = sys.argv[1:]
 work = Path(tmp)
-image = "excel2dmn:local"
 
 def read_run(log, output, platform):
     raw = (work / f"{log}.argv").read_bytes()
