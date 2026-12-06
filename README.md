@@ -90,18 +90,38 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ---
 
-## Convert Locally With Docker
+## Docker Sandbox
 
-Use an approved local Docker Engine and a non-root Unix shell user who is allowed to use that engine. Docker Compose is not required. This workflow needs standard host UID/GID mapping for the output directory; rootless Docker, userns-remap, remote contexts, and `sudo` are not supported. Build the image explicitly from the checkout (the first build needs registry and npm access):
+Run Excel-to-DMN on a workstation using Docker. Node.js and the converter's npm dependencies
+stay inside the image; no host Node.js, npm packages, Docker Compose, or backend is needed.
+Use a trusted workbook and an approved local Docker Engine with standard UID/GID mapping,
+from a non-root Unix shell (no `sudo`).
 
-```bash
+```sh
 docker build -t excel2dmn:local .
-./scripts/docker-convert.sh '/path/to/shipping_DMN.xlsx' camunda8
+demo_dir=$(mktemp -d)
+cp test/fixtures/shipping_rates_DMN.xlsx "$demo_dir/rules.xlsx"
+./scripts/docker-convert.sh "$demo_dir/rules.xlsx"
+./scripts/docker-convert.sh "$demo_dir/rules.xlsx" camunda8
 ```
 
-Use only the image you just built from a trusted checkout: `excel2dmn:local` is a mutable local tag, not a verified image provenance claim. Omit `camunda8` to use the Camunda 7 default. You can run the script by absolute path from another directory. Paths may contain spaces, but commas, double quotes, and line breaks are not supported. It mounts just the selected workbook read-only and writes DMN files into a **fresh sibling directory** like `shipping_DMN.dmn.A1B2C3/`. Reruns do not replace earlier exports. The script prints the directory; a failed conversion may leave partial output there, so check the exit code before deploying anything.
+The first conversion targets Camunda 7; the second targets Camunda 8. Each prints an
+`Output directory:` path to a fresh `rules.dmn.XXXXXX/` folder next to the workbook containing
+`SHIPPING_RATES.dmn`. For your own workbook, pass its path instead. Reruns leave the input and
+previous exports untouched. Use output only if the script exits successfully.
 
-The conversion itself has no container networking, uses a read-only root filesystem, and neither builds nor pulls images. No surrounding input directory, host credentials, config JSON, or Docker socket is mounted. The Docker workflow uses built-in converter defaults except for the target platform; use the native CLI for custom config, import, templates, or other flags. Use only workbooks you trust. The converter loads the workbook into memory; the container limits cap resource use but do not make arbitrarily malicious files safe to process. Keep real workbooks, logs, and outputs out of the Git checkout and public CI; confirm your organization's rules before using banking data.
+- **Build vs. run:** Build from a trusted checkout; the initial build needs registry and npm
+  access. The local image tag is mutable. Conversion never builds or pulls an image, runs
+  without networking, and mounts only the workbook (read-only) and the new output folder.
+- **Supported setup:** Local Unix-socket context with `DOCKER_HOST` unset. Rootless Docker,
+  userns-remap and remote contexts are unsupported. Input paths can contain spaces but not
+  commas, double quotes or line breaks. The workbook’s directory must be writable.
+- **Scope:** This wrapper converts with built-in defaults. Use the native CLI for custom config,
+  templates or import. Use trusted workbooks; container isolation and resource limits are not
+  a guarantee for hostile files. Keep sensitive data and output out of Git and public CI.
+
+Docker reduces what the converter can access; it does not replace your organization's
+approval for the image, its dependencies, or the data you process.
 
 ---
 

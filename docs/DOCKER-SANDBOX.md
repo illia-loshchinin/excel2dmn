@@ -13,8 +13,8 @@ bind source paths refer to the Docker host. Do not use a remote context or `DOCK
 
 ## Get the image once
 
-For a registry, use the approved **registry hostname, repository path and digest**. For a
-bank proxy, use the path it assigns rather than guessing how it rewrites the upstream path.
+For a registry, use the approved **registry hostname, repository path and digest**. If your
+registry is a proxy, use the path defined by its administrator.
 A pull-through proxy only retrieves an image if that image exists at a supported, permitted
 upstream. Once the approved image has been published, the source checkout is not needed:
 
