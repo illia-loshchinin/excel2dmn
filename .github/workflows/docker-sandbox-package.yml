@@ -42,7 +42,14 @@ jobs:
             echo "The image was not removed; cannot verify a fresh load" >&2
             exit 1
           fi
-          docker load -i "$bundle/excel2dmn-image.tar"
+          if bash "$bundle/excel2dmn-sandbox.sh" init --archive "$bundle/excel2dmn-image.tar" --sha256 "$(printf '%064d' 0)" --image-id "$id"; then
+            echo "unexpected acceptance of wrong checksum" >&2
+            exit 1
+          fi
+          test ! -e "$bundle/.env"
+          if docker image inspect "$id" >/dev/null 2>&1; then exit 1; fi
+          bash "$bundle/excel2dmn-sandbox.sh" init --archive "$bundle/excel2dmn-image.tar"
+          grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=$id" "$bundle/.env"
           test "$(docker image inspect --format '{{.Id}}' "$id")" = "$id"
           dir=$(mktemp -d)
           trap 'rm -rf -- "$dir"' EXIT
@@ -73,7 +80,6 @@ jobs:
           project=$(mktemp -d "$RUNNER_TEMP/compose kit.XXXXXX")
           mkdir "$project/input" "$project/output"
           cp "$bundle/compose.yaml" "$bundle/.env" "$bundle/sandbox.config.json" "$project/"
-          printf 'EXCEL2DMN_UID=%s\nEXCEL2DMN_GID=%s\n' "$(id -u)" "$(id -g)" >> "$project/.env"
           cp test/fixtures/shipping_rates_DMN.xlsx "$project/input/Shipping Rates.xlsx"
           cd "$project"
           sha256sum 'input/Shipping Rates.xlsx' sandbox.config.json > before.sha256
@@ -116,6 +122,24 @@ jobs:
           test -z "$(find output -name '.pending.*' -print)"
           test "$(find output -name '*SHIPPING_RATES.dmn' -type f | wc -l)" -eq 2
           sha256sum -c before-configured.sha256
+          mkdir -p 'input/batch sources/nested'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/A.xlsx'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/B.XLSX'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/~$locked.xlsx'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/nested/ignored.xlsx'
+          printf 'broken workbook\n' > 'input/batch sources/Bad.xlsx'
+          if docker compose run --rm convert --input-dir 'batch sources' --out-dir batch; then
+            echo "expected nonzero status from partial batch" >&2
+            exit 1
+          fi
+          for name in A B; do
+            test "$(find "output/batch/$name.dmn" -name configured-SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          done
+          test "$(find output/batch -name '*.dmn' -type f | wc -l)" -eq 2
+          rm 'input/batch sources/Bad.xlsx'
+          docker compose run --rm convert --input-dir 'batch sources' --out-dir batch
+          test "$(find output/batch -name '*.dmn' -type f | wc -l)" -eq 4
+          test -z "$(find output -name '.pending.*' -print)"
           cp "$bundle/excel2dmn-sandbox.sh" "$project/"
           workbooks=$(mktemp -d "$RUNNER_TEMP/workbooks.XXXXXX")
           git_fixture="$GITHUB_WORKSPACE/test/fixtures/shipping_rates_DMN.xlsx"
@@ -136,7 +160,6 @@ jobs:
           path: ${{ runner.temp }}/excel2dmn-sandbox
           if-no-files-found: error
           retention-days: 7
-          include-hidden-files: true
 
   windows-git-bash:
     runs-on: windows-latest

@@ -18,6 +18,12 @@ elif [ "$1 $2" = "context inspect" ]; then
     printf '%s\r\n' "${SANDBOX_TEST_ENDPOINT:-npipe:////./pipe/dockerDesktopLinuxEngine}"
 elif [ "$1 $2 $3" = "--context desktop-linux info" ]; then
     printf 'linux ["name=seccomp"]\r\n'
+elif [ "$1 $2 $3 $4" = "--context desktop-linux compose version" ]; then
+    printf 'Docker Compose stub\r\n'
+elif [ "$1 $2 $3" = "--context desktop-linux pull" ]; then
+    printf '%s\n' "$4" > "$SANDBOX_TEST_LOG"
+elif [ "$1 $2 $3 $4" = "--context desktop-linux image inspect" ]; then
+    printf 'sha256:%064d linux\r\n' 1
 elif [ "$1 $2 $3" = "--context desktop-linux compose" ]; then
     [ "${EXCEL2DMN_UID:-}" = "" ] && [ "${EXCEL2DMN_GID:-}" = "" ]
     [ "$MSYS2_ARG_CONV_EXCL" = "*" ]
@@ -52,4 +58,16 @@ if SANDBOX_TEST_ENDPOINT=tcp://docker.example:2376 bash "$repo/excel2dmn-sandbox
     echo 'Unexpected success with a remote Docker context.' >&2; exit 1
 fi
 [ ! -e "$SANDBOX_TEST_LOG" ]
-printf 'Git Bash argument contract passed (Docker stub).\n'
+kit="$tmp/install kit"
+mkdir "$kit"
+cp "$repo/excel2dmn-sandbox.sh" "$repo/compose.yaml" "$repo/sandbox.config.json" "$kit/"
+printf 'USER_SETTING=kept\n' > "$kit/.env"
+printf '{"platform":"camunda8"}\n' > custom.json
+registry="registry.example/tools/excel2dmn@sha256:$(printf '%064d' 2)"
+bash "$kit/excel2dmn-sandbox.sh" init --image "$registry" --config custom.json
+grep -Fx "$registry" "$SANDBOX_TEST_LOG"
+grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=sha256:$(printf '%064d' 1)" "$kit/.env"
+grep -Fx USER_SETTING=kept "$kit/.env"
+cmp custom.json "$kit/sandbox.config.json"
+test -d "$kit/input" && test -d "$kit/output"
+printf 'Git Bash conversion and registry-init contracts passed (Docker stub).\n'

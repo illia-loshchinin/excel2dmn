@@ -23,3 +23,5 @@ coverage/
 /input.xlsx
 /input/
 /output/
+
+/sandbox.config.backup.*

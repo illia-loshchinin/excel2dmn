@@ -15,24 +15,44 @@ Check with `docker compose version`.
 
 ## One-time setup
 
-Get the verified Sandbox kit for your architecture: `amd64` for Intel/AMD or `arm64` for ARM64,
-including Apple Silicon. Keep `compose.yaml`, `.env`, `sandbox.config.json`, and the dedicated
-`input/` and `output/` folders together. Open your terminal in that folder.
+Get a trusted Sandbox kit for your architecture (`amd64` for Intel/AMD, `arm64` for ARM64).
+Open Bash in the kit directory (Git Bash on Windows). Run **one** of these:
 
-- **Offline kit:** After verifying the archive against the checksum or signature from your
-  approved delivery channel, extract it and run `docker load -i excel2dmn-image.tar` once.
-  The supplied `.env` already points to the exact image ID. An internal checksum manifest
-  detects corruption; it is not itself a signature.
-- **Registry:** Pull the approved `REGISTRY/PROJECT/excel2dmn@sha256:DIGEST` using `docker pull`
-  and put that same reference in `.env` as `EXCEL2DMN_SANDBOX_IMAGE`. If you use a registry
-  proxy, use the reference issued by its administrator. Set up the kit from a trusted copy.
-- **From source, for development:** Run `docker build -t excel2dmn:local .`, set
-  `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a local `.env`, and create `input/` and `output/` once.
+```bash
+# Registry: substitute the approved full repository reference and digest.
+bash ./excel2dmn-sandbox.sh init --image "REGISTRY/PROJECT/excel2dmn@sha256:DIGEST"
 
-On Linux, set `EXCEL2DMN_UID` and `EXCEL2DMN_GID` in `.env` to the numbers from `id -u` and
-`id -g` if they differ from 1000. On Docker Desktop try the kit defaults; if macOS refuses
-to write, set your numeric IDs the same way. Use a dedicated local folder you control.
-Do not use a remote Docker context, a globally writable directory, or `DOCKER_HOST`.
+# Offline: use the tar, checksum manifest and image-ID file from the verified kit.
+bash ./excel2dmn-sandbox.sh init --archive ./excel2dmn-image.tar
+```
+
+Verify the kit's signature or externally supplied checksum before using it. The offline
+initializer checks the tar against the kit manifest before loading it. For a separate tar,
+supply its trusted `--sha256 HASH` and `--image-id sha256:ID` values. If a registry requires
+authentication, sign in with Docker before running init.
+
+Init saves the local image ID in `.env` and prepares `input/` and `output/`. Add
+`--config ./my-config.json` to install your own converter settings; a replaced config gets
+a backup. If omitted, init keeps the current config or creates defaults. Re-run init to
+change the image. No pull or load is needed on routine conversions.
+
+Use a dedicated local folder you control, not a remote Docker context, globally writable
+directory, or `DOCKER_HOST`. For a **source-only development build**, use
+`docker build -t excel2dmn:local .`, set `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a local
+`.env`, and create `input/` and `output/` once.
+
+## Batch conversion
+
+Put multiple workbooks under `input/monthly/`, then run:
+
+```sh
+docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
+```
+
+Use `--input-dir .` for all workbooks directly in `input/`. It processes `.xlsx` files
+non-recursively, skips Excel lock files, and writes each workbook to its own
+`output/reports/<workbook>.dmn/run.*` directory. Successful conversions are retained even
+if another workbook fails; the command then exits nonzero and prints a summary.
 
 ## Choose Camunda or other converter settings
 

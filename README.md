@@ -98,10 +98,11 @@ the kit's `input/` folder:
 ```sh
 docker compose run --rm convert "Rules.xlsx"
 docker compose run --rm convert "Rules.xlsx" --out-dir "reports"
+docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
 ```
 
 Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
-example. The container runs offline, with the input and config mounted read-only. For arbitrary
+example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`. The container runs offline, with the input and config mounted read-only. For arbitrary
 host paths, use the [optional Bash launcher](./docs/DOCKER-SANDBOX.md#arbitrary-host-paths-optional-bash-launcher).
 
 ---
