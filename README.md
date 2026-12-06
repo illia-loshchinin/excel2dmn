@@ -88,18 +88,18 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ---
 
-## Convert Locally With Docker Compose
+## Convert Locally With Docker
 
-Use an approved local Docker Engine with Docker Compose and a non-root Unix shell user who is allowed to use that engine. This workflow needs standard host UID/GID mapping for the output directory; rootless Docker, userns-remap, remote contexts, and `sudo` are not supported. Build the image explicitly from the checkout (the first build needs registry and npm access):
+Use an approved local Docker Engine and a non-root Unix shell user who is allowed to use that engine. Docker Compose is not required. This workflow needs standard host UID/GID mapping for the output directory; rootless Docker, userns-remap, remote contexts, and `sudo` are not supported. Build the image explicitly from the checkout (the first build needs registry and npm access):
 
 ```bash
 docker build -t excel2dmn:local .
 ./scripts/docker-convert.sh '/path/to/shipping_DMN.xlsx' camunda8
 ```
 
-Use only the image you just built from a trusted checkout: `excel2dmn:local` is a mutable local tag, not a verified image provenance claim. Omit `camunda8` to use the Camunda 7 default. You can run the script by absolute path from another directory. It mounts just the selected workbook read-only and writes DMN files into a **fresh sibling directory** like `shipping_DMN.dmn.A1B2C3/`. Reruns do not replace earlier exports. The script prints the directory; a failed conversion may leave partial output there, so check the exit code before deploying anything.
+Use only the image you just built from a trusted checkout: `excel2dmn:local` is a mutable local tag, not a verified image provenance claim. Omit `camunda8` to use the Camunda 7 default. You can run the script by absolute path from another directory. Paths may contain spaces, but commas, double quotes, and line breaks are not supported. It mounts just the selected workbook read-only and writes DMN files into a **fresh sibling directory** like `shipping_DMN.dmn.A1B2C3/`. Reruns do not replace earlier exports. The script prints the directory; a failed conversion may leave partial output there, so check the exit code before deploying anything.
 
-The conversion itself has no container networking, uses a read-only root filesystem, and neither builds nor pulls images. No surrounding input directory, host credentials, config JSON, or Docker socket is mounted. The Compose workflow uses built-in converter defaults except for the target platform; use the native CLI for custom config, import, templates, or other flags. Use only workbooks you trust. The converter loads the workbook into memory; the container limits cap resource use but do not make arbitrarily malicious files safe to process. Keep real workbooks, logs, and outputs out of the Git checkout and public CI; confirm your organization's rules before using banking data.
+The conversion itself has no container networking, uses a read-only root filesystem, and neither builds nor pulls images. No surrounding input directory, host credentials, config JSON, or Docker socket is mounted. The Docker workflow uses built-in converter defaults except for the target platform; use the native CLI for custom config, import, templates, or other flags. Use only workbooks you trust. The converter loads the workbook into memory; the container limits cap resource use but do not make arbitrarily malicious files safe to process. Keep real workbooks, logs, and outputs out of the Git checkout and public CI; confirm your organization's rules before using banking data.
 
 ---
 

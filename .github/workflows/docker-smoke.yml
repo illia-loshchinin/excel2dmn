@@ -14,5 +14,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build and verify the hardened converter using a synthetic workbook
+      - name: Build and verify the Docker CLI converter with a synthetic workbook
         run: ./scripts/docker-smoke.sh
