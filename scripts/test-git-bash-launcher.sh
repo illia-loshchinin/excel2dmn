@@ -5,6 +5,17 @@ case "$(uname -s)" in MINGW*|MSYS*) ;; *) echo 'Run this test in Git Bash.' >&2;
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+# Test the files produced by a fresh Windows-style checkout, not a tar archive.
+checkout="$tmp/crlf checkout"
+git clone --quiet -c core.autocrlf=true -- "$repo" "$checkout"
+for script in excel2dmn-sandbox.sh bin/docker-compose-entrypoint.sh; do
+    if LC_ALL=C grep -q "$(printf '\r')" "$checkout/$script"; then
+        printf 'Unexpected CRLF in fresh checkout: %s\n' "$script" >&2
+        exit 1
+    fi
+done
+bash "$checkout/excel2dmn-sandbox.sh" init --help >/dev/null
+sh "$checkout/bin/docker-compose-entrypoint.sh" workspace --help >/dev/null
 mkdir "$tmp/stub" "$tmp/work files"
 export SANDBOX_TEST_LOG="$tmp/args"
 export PATH="$tmp/stub:$PATH"
