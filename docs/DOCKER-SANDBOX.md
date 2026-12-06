@@ -15,6 +15,35 @@ Check with `docker compose version`.
 
 ## One-time setup
 
+### 1. Build the image locally
+
+With Docker and Compose available, run this from Bash (Git Bash on Windows). Replace
+`VERSION_OR_COMMIT` with the release tag or exact commit you want to use:
+
+```bash
+git clone https://github.com/illia-loshchinin/excel2dmn.git
+cd excel2dmn
+git switch --detach VERSION_OR_COMMIT
+docker build -t excel2dmn:local .
+mkdir -p input output
+```
+
+In a fresh checkout, put `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a file named `.env`
+beside `compose.yaml`. If `.env` already exists, change only that setting. The initial build
+usually downloads the base image and npm dependencies; it does not publish an image.
+
+On Linux, if `id -u` or `id -g` differs from 1000, set `EXCEL2DMN_UID` and
+`EXCEL2DMN_GID` in `.env` to those numeric values so the container can write the results.
+For an update, fetch the new tag or commit, check it out, and rebuild. Routine conversions do
+not rebuild or pull the image.
+
+### 2. Run the converter
+
+Use the commands at the top of this guide. No registry or TAR is needed when building on the
+same computer.
+
+### Alternatives: registry image or offline archive
+
 Get a trusted Sandbox kit for your architecture (`amd64` for Intel/AMD, `arm64` for ARM64).
 Open Bash in the kit directory (Git Bash on Windows). Run **one** of these:
 
@@ -37,9 +66,7 @@ a backup. If omitted, init keeps the current config or creates defaults. Re-run 
 change the image. No pull or load is needed on routine conversions.
 
 Use a dedicated local folder you control, not a remote Docker context, globally writable
-directory, or `DOCKER_HOST`. For a **source-only development build**, use
-`docker build -t excel2dmn:local .`, set `EXCEL2DMN_SANDBOX_IMAGE=excel2dmn:local` in a local
-`.env`, and create `input/` and `output/` once.
+directory, or `DOCKER_HOST`.
 
 ## Batch conversion
 
