@@ -94,13 +94,24 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ### 1. Build the image locally
 
-With Docker and Compose available, run this from Bash (Git Bash on Windows). Replace
-`VERSION_OR_COMMIT` with the release tag or exact commit you want to use:
+With Docker and Compose available, clone `main` for the latest development version
+(not necessarily released):
 
 ```bash
-git clone https://github.com/illia-loshchinin/excel2dmn.git
+git clone --branch main https://github.com/illia-loshchinin/excel2dmn.git
 cd excel2dmn
-git switch --detach VERSION_OR_COMMIT
+```
+
+**Optional: stable release.** Before building, switch to a published tag that includes
+Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `main`:
+
+```bash
+git switch --detach RELEASE_TAG
+```
+
+Then build the version you chose:
+
+```bash
 docker build -t excel2dmn:local .
 mkdir -p input output
 ```
