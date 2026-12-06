@@ -53,3 +53,26 @@ services:
         target: /output
         bind:
           create_host_path: false
+  cli:
+    <<: *sandbox
+    # Inherit the image's npm CLI entrypoint: no filtering or rewriting CLI options.
+    command: ['--help']
+    working_dir: /output
+    volumes:
+      - type: bind
+        source: ./input
+        target: /input
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./sandbox.config.json
+        target: /sandbox.config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./output
+        target: /output
+        bind:
+          create_host_path: false

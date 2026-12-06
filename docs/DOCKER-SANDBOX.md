@@ -125,6 +125,36 @@ Without `--out-dir`, it writes to `Rules.dmn/run.*` beside the Excel. This uses 
 `convert-file` Compose service, which mounts only the chosen workbook and config read-only,
 plus the selected output folder. It does not expose the kit's `input/` folder.
 
+## Full CLI: same commands as npm
+
+Use `docker compose run --rm cli` in place of `excel2dmn`. It runs the same executable
+and passes every CLI argument unchanged. The shorter `convert` service is still available
+for one workbook or a batch, but does not expose all CLI flags.
+
+```sh
+docker compose run --rm cli --help
+docker compose run --rm cli --version
+docker compose run --rm cli convert "/input/Rules.xlsx" --out-dir /output --platform camunda8 --json --analyze
+docker compose run --rm cli convert "/input/Rules.xlsx" --validate-only
+docker compose run --rm cli import "/input/Rules.dmn" --out "/output/Rules.xlsx"
+docker compose run --rm cli init --name "Shipping Rates" --out "/output/Starter_DMN.xlsx"
+docker compose run --rm cli config --defaults --out "/output/defaults.json"
+docker compose run --rm cli config
+```
+
+In this mode, host `input/` is `/input` (read-only), host `output/` is `/output` (writable),
+and the working directory is `/output`. Set `--out-dir` or `--out` for operations that
+would otherwise write next to the read-only input. Pass `--config /sandbox.config.json`
+to use the kit settings explicitly, or `--config /input/custom.json` for another file.
+Do not add `-T` for the interactive `config` wizard; use `--defaults` in automated jobs.
+In Git Bash on Windows, prefix full-CLI commands that use container paths with
+`MSYS2_ARG_CONV_EXCL='*'` to prevent Git Bash from rewriting `/input` or `/output`.
+
+It is a one-off container, not a server. No service needs to stay running, and the same
+no-network, read-only root and non-root settings apply. Only the input and configuration
+are read-only; outputs use the requested CLI filenames, so choose new paths for
+commands that can overwrite results.
+
 ## Advanced: run with plain Docker
 
 Create a **new empty output directory** on the host. Replace the uppercase placeholders with

@@ -169,6 +169,8 @@ jobs:
             echo "unexpected broad output mount" >&2
             exit 1
           fi
+      - name: Compare all Docker CLI commands with the packed npm CLI
+        run: ./scripts/docker-cli-parity.sh "$RUNNER_TEMP/excel2dmn-sandbox"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: excel2dmn-sandbox-linux-${{ matrix.arch }}

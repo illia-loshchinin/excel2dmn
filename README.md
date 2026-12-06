@@ -134,7 +134,8 @@ Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in 
 example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`.
 The container runs offline, with the input and config mounted read-only. See the
 [Docker guide](./docs/DOCKER-SANDBOX.md) for Linux UID/GID settings, optional registry or TAR
-installation, and arbitrary host paths.
+installation, and arbitrary host paths. For import, templates, configuration, or any npm CLI
+flag, use [`docker compose run --rm cli`](./docs/DOCKER-SANDBOX.md#full-cli-same-commands-as-npm).
 
 ---
 
