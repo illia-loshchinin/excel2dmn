@@ -3,11 +3,11 @@
 The converter, Node.js and all npm dependencies run inside a Linux container. No host Node.js,
 npm, backend, Docker Compose, or WSL shell required for the Windows launcher.
 
-| Host | Launcher | Docker |
-|---|---|---|
-| Windows | Windows PowerShell 5.1+ or PowerShell 7 | Local Docker Desktop in Linux container mode |
-| macOS | POSIX shell | Local Docker Desktop with permitted file sharing |
-| Linux | POSIX shell | Local Unix-socket engine, standard UID/GID mapping |
+| Host    | Launcher                                | Docker                                             |
+| ------- | --------------------------------------- | -------------------------------------------------- |
+| Windows | Windows PowerShell 5.1+ or PowerShell 7 | Local Docker Desktop in Linux container mode       |
+| macOS   | POSIX shell                             | Local Docker Desktop with permitted file sharing   |
+| Linux   | POSIX shell                             | Local Unix-socket engine, standard UID/GID mapping |
 
 Select `linux/amd64` for Intel/AMD or `linux/arm64` for ARM64 (including Apple Silicon).
 Do not use a remote Docker context or `DOCKER_HOST`. Rootless/userns-remapped engines are not

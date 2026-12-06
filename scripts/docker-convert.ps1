@@ -12,7 +12,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 try {
     if ($env:OS -ne 'Windows_NT') { throw 'On Linux or macOS use docker-convert.sh.' }
     if ($env:DOCKER_HOST) { throw 'Unset DOCKER_HOST and select local Docker Desktop.' }
-    $docker = (Get-Command docker.exe -CommandType Application).Source
+    $docker = (Get-Command docker.exe -CommandType Application | Select-Object -First 1).Source
 
     $inputFile = Get-Item -LiteralPath $Workbook -Force
     if ($inputFile -isnot [System.IO.FileInfo] -or $inputFile.Extension -ine '.xlsx') {
