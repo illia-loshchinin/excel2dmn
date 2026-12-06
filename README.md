@@ -90,11 +90,10 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-This is the **local profile for trusted workbooks**. It reduces converter access rather than
-making an untrusted workbook safe to run on a sensitive workstation.
-
-No Docker Compose or host Node.js needed. From the project checkout, use an approved local
-Docker Engine with standard UID/GID mapping and a non-root shell user (no `sudo`).
+Run Excel-to-DMN on a workstation using Docker. Node.js and the converter's npm dependencies
+stay inside the image; no host Node.js, npm packages, Docker Compose, or backend is needed.
+Use a trusted workbook and an approved local Docker Engine with standard UID/GID mapping,
+from a non-root Unix shell (no `sudo`).
 
 ```sh
 docker build -t excel2dmn:local .
@@ -119,10 +118,8 @@ previous exports untouched. Use output only if the script exits successfully.
   templates or import. Use trusted workbooks; container isolation and resource limits are not
   a guarantee for hostile files. Keep sensitive data and output out of Git and public CI.
 
-For untrusted spreadsheets or regulated data, use an approved, separate execution environment
-with no workstation shares or deployment credentials. The planned managed profile will use a
-verified image pinned by digest in a disposable VM, with bounded input and output and separate
-review before deployment. The local quickstart above does not implement that profile.
+Docker reduces what the converter can access; it does not replace your organization's
+approval for the image, its dependencies, or the data you process.
 
 ---
 
