@@ -50,6 +50,21 @@ jobs:
           EXCEL2DMN_SANDBOX_IMAGE="$id" "$bundle/docker-convert.sh" "$dir/shipping rates.xlsx" camunda8
           cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
           test "$(find "$dir" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          # Exercise the primary interface without either host launcher.
+          mkdir "$dir/configured output"
+          printf '%s\n' '{"platform":"camunda8","output":{"fileNameTemplate":"configured-<decisionId>.dmn"}}' > "$dir/converter config.json"
+          config_hash=$(sha256sum "$dir/converter config.json")
+          docker run --rm --pull=never --init --user "$(id -u):$(id -g)" --network none \
+            --read-only --cap-drop ALL --security-opt=no-new-privileges=true \
+            --memory 768m --pids-limit 64 --cpus 1.0 --env NODE_OPTIONS=--max-old-space-size=512 \
+            --mount "type=bind,src=$dir/shipping rates.xlsx,dst=/input/workbook.xlsx,readonly" \
+            --mount "type=bind,src=$dir/converter config.json,dst=/input/config.json,readonly" \
+            --mount "type=bind,src=$dir/configured output,dst=/output" \
+            "$id" convert /input/workbook.xlsx --out-dir /output --config /input/config.json
+          test "$(sha256sum "$dir/converter config.json")" = "$config_hash"
+          cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          test "$(find "$dir/configured output" -type f | wc -l)" -eq 1
+          grep -F 'executionPlatform="Camunda Cloud"' "$dir/configured output/configured-SHIPPING_RATES.dmn"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: excel2dmn-sandbox-linux-${{ matrix.arch }}
