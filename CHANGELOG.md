@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `excel2dmn convert --diagnostics <file>` writes a local JSON bundle for bug reports: tool, Node and OS versions, the options used, the non-default config, and per sheet the hit policy, column types, rule count and every warning or error with its `Sheet!Cell` location. Nothing is sent anywhere, paths and cell values are left out, and a failure to write the file never changes the conversion's exit code.
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.
