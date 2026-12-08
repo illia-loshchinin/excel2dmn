@@ -3,7 +3,7 @@ name: Nightly
 # ecosystem moves underneath it. This workflow installs what a new user (or the next Dependabot
 # run) would get, and tells us when that breaks the build — before a release is blocked by it.
 #
-#  - latest-in-range: every dependency at the newest version package.json allows (lockfile ignored),
+#  - latest-in-range: every dependency at the newest version package.json allows (committed lockfile replaced by a fresh resolution),
 #    on each supported Node plus the newest Node release. Runs nightly.
 #  - latest-majors: every dependency at its newest major (npm-check-updates), weekly. A failure
 #    here is a to-do, not an incident: it names the upgrades that need work.
@@ -33,8 +33,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node }}
-      # --no-package-lock: resolve from package.json alone, as a fresh install would.
-      - run: npm install --no-package-lock --ignore-scripts
+      # Drop the committed lockfile and resolve from package.json alone, as a fresh install would.
+      # The new lockfile also makes `npm audit` below check what was installed, not the old pins.
+      - run: rm package-lock.json && npm install --ignore-scripts
       - name: Record what resolved
         run: |
           {
@@ -72,7 +73,8 @@ jobs:
             git diff -U0 -- package.json | grep -E '^[+-] ' || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: npm install --no-package-lock --ignore-scripts
+      # Fresh lockfile, so `npm audit` below checks what was installed.
+      - run: rm package-lock.json && npm install --ignore-scripts
       - run: npm run lint
       - run: npm test
       - run: node bin/excel2dmn.js definitions/shipping_rates_DMN.xlsx --out-dir dist --validate-only

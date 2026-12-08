@@ -22,7 +22,7 @@ npm run test:coverage   # what CI runs: also enforces the coverage thresholds
 - `npm run test:engine` converts decision tables and has the real Camunda 7 and 8 engines evaluate
   them (Java 21 + Maven; see `test/engine/README.md`). Add a case there when a change affects what
   the emitted DMN _decides_, not only how it looks.
-- A nightly workflow installs the newest dependencies allowed by `package.json` (lockfile ignored) and a
+- A nightly workflow installs the newest dependencies allowed by `package.json` (a fresh resolution, not the committed lockfile) and a
   weekly one tries the newest majors; on failure it opens a tracking issue. A red nightly means a
   dependency moved in a way CI's lockfile hides — fix it (pin, override or adapt), do not mute it.
 - Run `npm run format` (Prettier) and `npm run lint` (ESLint) before opening a PR.
