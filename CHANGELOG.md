@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Config files may declare `configVersion` (an integer, currently `1`). A missing value means `1`, so every existing config keeps working. A config that declares a newer version than the installed excel2dmn understands is refused with a clear message, so rolling the tool back never silently misreads a config written by a newer release. Older versions will be migrated in memory with a warning once a format change needs it.
+- `RELEASING.md` documents how to roll a release back (move the `latest` dist-tag, deprecate the bad version, pin the previous Docker image).
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.
