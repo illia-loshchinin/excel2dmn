@@ -6,9 +6,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.0.2] — 2026-12-08
+
+> Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.
+
+### Added
+
+- Docker Sandbox: one-command Docker Compose workflow (`docker compose run --rm convert Rules.xlsx`), interactive `excel2dmn-sandbox.sh init` setup (local build, offline TAR or registry digest), batch conversion, and the full npm CLI through `docker compose run --rm cli`. See [docs/DOCKER-SANDBOX.md](./docs/DOCKER-SANDBOX.md).
+
+### Changed
+
+- Dependencies updated: `feelin` 8.3.1, `dmn-moddle` 12.3.0, `commander` 15.1.0, `ajv` 8.20.0; dev tooling `eslint` 10.16, `vitest` 5.1, `prettier` 3.10, `fast-check` 4.11. CI uses `ossf/scorecard-action` 2.6.0.
+
 ### Security
 
-- `unzipper` (via `exceljs`) pinned to 0.12.5 with an npm `overrides` entry to fix the high-severity Zip Slip advisory GHSA-2756-j7rr-9464. The remaining moderate `glob` advisory in `exceljs`'s zip-writing dependencies (`archiver`) is not reachable: this package never calls `archiver.glob()`.
+- `unzipper` (via `exceljs`) pinned to 0.12.5 with an npm `overrides` entry to fix the high-severity Zip Slip advisory GHSA-2756-j7rr-9464. The remaining moderate `glob` advisory in `exceljs`'s zip-writing dependencies (`archiver`) is not reachable: this package never calls `archiver.glob()`. `exceljs` 4.4.0 is the latest release and no fixed version exists upstream.
 
 ## [1.0.1] — 2026-12-06
 
@@ -147,7 +159,8 @@ Tagged, but the release workflow failed and the version never reached npm.
 - `excel2dmn import` reverse converter (DMN → xlsx), byte-identical round-trip.
 - Config file + CLI, JSON Schema for the intermediate model.
 
-[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.2...HEAD
+[1.0.2]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.0...v1.0.2
 [1.0.1]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.5...v1.0.0
 [0.1.5]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.4...v0.1.5
