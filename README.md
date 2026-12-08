@@ -188,6 +188,21 @@ The complete reference is
 [`excel2dmn.config.example.json`](./excel2dmn.config.example.json); every field is documented in
 [`SOLUTION_SPEC.md` §7.1](./SOLUTION_SPEC.md).
 
+### Reporting a problem
+
+Add `--diagnostics <file>` to any `convert` run to write a small JSON bundle you can attach to a
+bug report. It is written only when you ask for it, only to that path, and nothing is sent
+anywhere:
+
+```bash
+excel2dmn rules.xlsx --diagnostics diagnostics.json
+```
+
+It records the excel2dmn, Node and OS versions, which options you used, your non-default
+config, and per sheet the result: the decision's hit policy, column types and rule count,
+plus every warning or error with its `Sheet!Cell` location. It leaves out file paths, rule rows
+and cell values, but a message can quote a cell, so read it before sharing.
+
 ---
 
 ## The Sheet Template
@@ -234,7 +249,9 @@ const xml = await buildDmn(model, cfg);
 ```bash
 npm install
 npm test          # vitest (golden-file, multi-sheet, validation, analysis, init)
+npm run test:coverage   # same, plus the coverage thresholds CI enforces
 npm run lint
+npm run test:engine   # evaluate the output with the real Camunda 7 and 8 engines (needs Java + Maven)
 npm run convert -- definitions/shipping_rates_DMN.xlsx --out-dir out
 ```
 

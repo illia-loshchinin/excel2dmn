@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { deepMerge, DEFAULT_CONFIG, loadConfig } from '../src/config.js';
+import {
+  deepMerge,
+  DEFAULT_CONFIG,
+  loadConfig,
+  migrateConfig,
+  CONFIG_VERSION,
+} from '../src/config.js';
 import { toNcNameId, colLetter } from '../src/ids.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,6 +57,75 @@ describe('config', () => {
     expect(
       loadConfig({ overrides: { hitPolicy: { default: 'PRIORITY' } } }).hitPolicy.default,
     ).toBe('PRIORITY');
+  });
+});
+
+describe('config versioning', () => {
+  const withFile = (json, fn) => {
+    const dir = mkdtempSync(join(tmpdir(), 'e2d-cfgver-'));
+    try {
+      writeFileSync(join(dir, 'c.json'), typeof json === 'string' ? json : JSON.stringify(json));
+      return fn(join(dir, 'c.json'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('defaults carry the current configVersion', () => {
+    expect(CONFIG_VERSION).toBe(1);
+    expect(DEFAULT_CONFIG.configVersion).toBe(CONFIG_VERSION);
+    expect(loadConfig().configVersion).toBe(CONFIG_VERSION);
+  });
+  it('still loads configs written before configVersion existed (backward compatibility)', () => {
+    const warnings = [];
+    const cfg = withFile({ platform: 'camunda8' }, (configPath) =>
+      loadConfig({ configPath, onWarning: (m) => warnings.push(m) }),
+    );
+    expect(cfg.platform).toBe('camunda8');
+    expect(cfg.configVersion).toBe(1);
+    expect(warnings).toEqual([]);
+  });
+  it('accepts an explicit current configVersion without warnings', () => {
+    const warnings = [];
+    withFile({ configVersion: 1, platform: 'camunda8' }, (configPath) =>
+      loadConfig({ configPath, onWarning: (m) => warnings.push(m) }),
+    );
+    expect(warnings).toEqual([]);
+  });
+  it('refuses a config from a newer release, so a rollback fails loudly instead of misreading it', () => {
+    withFile({ configVersion: CONFIG_VERSION + 1 }, (configPath) => {
+      expect(() => loadConfig({ configPath })).toThrow(
+        new RegExp(`configVersion ${CONFIG_VERSION + 1}, but this excel2dmn understands up to 1`),
+      );
+    });
+  });
+  it('rejects an invalid configVersion', () => {
+    for (const bad of [0, -1, 1.5, '1', null]) {
+      withFile({ configVersion: bad }, (configPath) => {
+        expect(() => loadConfig({ configPath })).toThrow(/configVersion must be an integer >= 1/);
+      });
+    }
+  });
+  it('migrates older versions step by step, in memory, with a warning', () => {
+    const migrations = [
+      { from: 1, migrate: (c) => ({ ...c, renamed: c.old }) },
+      { from: 2, migrate: (c) => ({ ...c, final: true }) },
+    ];
+    const out = migrateConfig({ old: 'x' }, { current: 3, migrations });
+    expect(out).toEqual({ old: 'x', renamed: 'x', final: true, configVersion: 3 });
+    expect(migrateConfig({ configVersion: 2 }, { current: 3, migrations })).toEqual({
+      configVersion: 3,
+      final: true,
+    });
+  });
+  it('fails clearly when a migration step is missing', () => {
+    expect(() => migrateConfig({}, { current: 2, migrations: [] })).toThrow(
+      /No migration from configVersion 1 to 2/,
+    );
+  });
+  it('returns the same object when nothing needs migrating', () => {
+    const cfg = { configVersion: CONFIG_VERSION };
+    expect(migrateConfig(cfg)).toBe(cfg);
   });
 });
 
