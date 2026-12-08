@@ -1,0 +1,2 @@
+# Keep host and container shell scripts runnable from Windows checkouts.
+*.sh text eol=lf
