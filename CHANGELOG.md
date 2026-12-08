@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `unzipper` (via `exceljs`) pinned to 0.12.5 with an npm `overrides` entry to fix the high-severity Zip Slip advisory GHSA-2756-j7rr-9464. The remaining moderate `glob` advisory in `exceljs`'s zip-writing dependencies (`archiver`) is not reachable: this package never calls `archiver.glob()`.
+
 ## [1.0.1] — 2026-12-06
 
 ### Added
