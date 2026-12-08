@@ -8,7 +8,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json ./
 COPY --from=dependencies /app/node_modules ./node_modules
-COPY bin/excel2dmn.js ./bin/
+COPY bin/excel2dmn.js bin/docker-compose-entrypoint.sh ./bin/
 COPY src/*.js ./src/
 COPY schema/*.json ./schema/
 RUN mkdir -p /input /output && touch /input/workbook.xlsx

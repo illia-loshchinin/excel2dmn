@@ -59,6 +59,8 @@ npx excel2dmn rules.xlsx
 
 ## Quickstart
 
+On Windows, macOS or Linux without host Node.js, see the [Docker Sandbox guide](./docs/DOCKER-SANDBOX.md).
+
 ```bash
 # 1. Scaffold a template, open it in Excel and fill in your rules
 excel2dmn init --name "Shipping Rate" -o shipping_DMN.xlsx
@@ -90,36 +92,51 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ## Docker Sandbox
 
-Run Excel-to-DMN on a workstation using Docker. Node.js and the converter's npm dependencies
-stay inside the image; no host Node.js, npm packages, Docker Compose, or backend is needed.
-Use a trusted workbook and an approved local Docker Engine with standard UID/GID mapping,
-from a non-root Unix shell (no `sudo`).
+### 1. Build the image locally
 
-```sh
-docker build -t excel2dmn:local .
-demo_dir=$(mktemp -d)
-cp test/fixtures/shipping_rates_DMN.xlsx "$demo_dir/rules.xlsx"
-./scripts/docker-convert.sh "$demo_dir/rules.xlsx"
-./scripts/docker-convert.sh "$demo_dir/rules.xlsx" camunda8
+With Docker and Compose available, clone `main` for the latest development version
+(not necessarily released):
+
+```bash
+git clone --branch main https://github.com/illia-loshchinin/excel2dmn.git
+cd excel2dmn
 ```
 
-The first conversion targets Camunda 7; the second targets Camunda 8. Each prints an
-`Output directory:` path to a fresh `rules.dmn.XXXXXX/` folder next to the workbook containing
-`SHIPPING_RATES.dmn`. For your own workbook, pass its path instead. Reruns leave the input and
-previous exports untouched. Use output only if the script exits successfully.
+**Optional: stable release.** Before building, switch to a published tag that includes
+Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `main`:
 
-- **Build vs. run:** Build from a trusted checkout; the initial build needs registry and npm
-  access. The local image tag is mutable. Conversion never builds or pulls an image, runs
-  without networking, and mounts only the workbook (read-only) and the new output folder.
-- **Supported setup:** Local Unix-socket context with `DOCKER_HOST` unset. Rootless Docker,
-  userns-remap and remote contexts are unsupported. Input paths can contain spaces but not
-  commas, double quotes or line breaks. The workbook’s directory must be writable.
-- **Scope:** This wrapper converts with built-in defaults. Use the native CLI for custom config,
-  templates or import. Use trusted workbooks; container isolation and resource limits are not
-  a guarantee for hostile files. Keep sensitive data and output out of Git and public CI.
+```bash
+git switch --detach RELEASE_TAG
+```
 
-Docker reduces what the converter can access; it does not replace your organization's
-approval for the image, its dependencies, or the data you process.
+Then run the setup wizard (use Git Bash on Windows):
+
+```bash
+bash ./excel2dmn-sandbox.sh init
+```
+
+Press Enter to build the local image and Enter again to keep the default converter config.
+Init runs Docker build, names the image `excel2dmn-sandbox:local`, prepares `input/` and
+`output/`, and pins the image ID in `.env`. You do not need to edit `compose.yaml` or
+`sandbox.config.json`. The first build usually downloads the base image and npm dependencies;
+nothing is published. For automation, use `bash ./excel2dmn-sandbox.sh init --build`.
+
+### 2. Run the converter
+
+Put `Rules.xlsx` in `input/`, then run:
+
+```sh
+docker compose run --rm convert "Rules.xlsx"
+docker compose run --rm convert "Rules.xlsx" --out-dir "reports"
+docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
+```
+
+Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
+example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`.
+The container runs offline, with the input and config mounted read-only. See the
+[Docker guide](./docs/DOCKER-SANDBOX.md) for Linux UID/GID settings, optional registry or TAR
+installation, and arbitrary host paths. For import, templates, configuration, or any npm CLI
+flag, use [`docker compose run --rm cli`](./docs/DOCKER-SANDBOX.md#full-cli-same-commands-as-npm).
 
 ---
 
