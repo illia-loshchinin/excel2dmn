@@ -1,5 +1,5 @@
 // Minimal Camunda 7 DMN moddle extension: adds historyTimeToLive / versionTag
-// as attributes on <decision>. Shipped inline — no extra dependency (spec §6.5).
+// as attributes on <decision>, and inputVariable on <input>. Shipped inline — no extra dependency (spec §6.5).
 
 export const camundaModdleDescriptor = {
   name: 'Camunda',
@@ -14,6 +14,11 @@ export const camundaModdleDescriptor = {
         { name: 'historyTimeToLive', isAttr: true, type: 'String' },
         { name: 'versionTag', isAttr: true, type: 'String' },
       ],
+    },
+    {
+      name: 'CamundaInputClause',
+      extends: ['dmn:InputClause'],
+      properties: [{ name: 'inputVariable', isAttr: true, type: 'String' }],
     },
   ],
 };

@@ -26,7 +26,8 @@
         "nameOffset": { "$ref": "#/$defs/offset" },
         "typeOffset": { "$ref": "#/$defs/offset" },
         "labelOffset": { "$ref": "#/$defs/offset" },
-        "allowedValuesOffset": { "type": ["integer", "null"], "minimum": 0 }
+        "allowedValuesOffset": { "type": ["integer", "null"], "minimum": 0 },
+        "inputVariableOffset": { "type": ["integer", "null"], "minimum": 0 }
       }
     },
     "markers": {
@@ -38,6 +39,7 @@
         "output": { "type": "string" },
         "policy": { "type": "string" },
         "annotations": { "type": "string" },
+        "description": { "type": "string" },
         "annotationSeparator": { "type": "string" },
         "caseInsensitive": { "type": "boolean" }
       }

@@ -1043,3 +1043,52 @@ typeRef="number"` (attribute order is serializer-defined; compare as a set); no
 - **Spec:** §7.2 ("running `excel2dmn` on a freshly `init`-ed workbook produces a valid
   `.dmn` with 0 warnings"); §6.6 bullet 3 ("C7 templates therefore convert to valid C8
   without edits").
+
+---
+
+## M. FEEL expressions, decision description and input variables on C8
+
+Layout **W-FEEL8**: sheet `Feel DMN`, A `ID`=`FEEL8`, B input `person.age` (number), C input
+`amount * 1.2` (number), D input `name` (string), E input `flag` (boolean), F output `res`
+(string); rules: `> 18 | < 100 | starts with(?, "A") | ? = true | "adult-" + name`,
+`<= 18 | - | - | - | upper case(name)`, `- | - | - | - | "none"`.
+
+### CAMUNDA8-111 — a FEEL input expression is emitted verbatim with a valid clause id on C8
+
+- **Given** W-FEEL8.
+- **When** convert for C8.
+- **Then** exit `0`; input ids `person.age`, `amount_1_2`, `name`, `flag` with the expressions as
+  `<text>` verbatim; every `id` is an XML NCName; re-parses with 0 warnings.
+- **Spec:** §3.2, §6.4.
+
+### CAMUNDA8-112 — FEEL expressions in string/boolean cells are accepted on C8
+
+- **Given** W-FEEL8.
+- **When** convert for C8.
+- **Then** exit `0`; `starts with(?, "A")`, `? = true`, `"adult-" + name` and `upper case(name)`
+  are emitted verbatim.
+- **Spec:** §3b "Literals vs. expressions".
+
+### CAMUNDA8-113 — a `description` column becomes the decision's `<description>` on C8
+
+- **Given** W-BASE plus a `description` column with row 2 = `Fee rules`.
+- **When** convert for C8.
+- **Then** exit `0`; the decision has `<description>Fee rules</description>`.
+- **Spec:** §3.2 `description` marker.
+
+### CAMUNDA8-114 — `camunda:inputVariable` is dropped with a warning on C8
+
+- **Given** a sheet with the input-variable row (config `header.inputVariableOffset: 4`,
+  `rules.startOffset: 5`) holding `amt` under input `amount`, whose entries use `?` / literals.
+- **When** convert for C8.
+- **Then** exit `0`; no `camunda:inputVariable` in the file; stderr has a warning naming the
+  cell, `amt` and "Camunda 7 only".
+- **Spec:** §3.2, §6.6.
+
+### CAMUNDA8-115 — an entry that uses the dropped input variable is an error on C8
+
+- **Given** CAMUNDA8-114 with an `amount` entry `amt > 10`.
+- **When** convert for C8.
+- **Then** exit `1`; stderr names the entry cell, `amt` and `write ? instead`; no `.dmn`. The same
+  workbook converts for C7.
+- **Spec:** §3.2, §6.6.

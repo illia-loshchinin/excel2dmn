@@ -11,6 +11,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Config files may declare `configVersion` (an integer, currently `1`). A missing value means `1`, so every existing config keeps working. A config that declares a newer version than the installed excel2dmn understands is refused with a clear message, so rolling the tool back never silently misreads a config written by a newer release. Older versions will be migrated in memory with a warning once a format change needs it.
 - `RELEASING.md` documents how to roll a release back (move the `latest` dist-tag, deprecate the bad version, pin the previous Docker image).
 - `excel2dmn convert --diagnostics <file>` writes a local JSON bundle for bug reports: tool, Node and OS versions, the options used, the non-default config, and per sheet the hit policy, column types, rule count and every warning or error with its `Sheet!Cell` location. Nothing is sent anywhere, paths and cell values are left out, and a failure to write the file never changes the conversion's exit code.
+- Decision description: a `description` marker column (value in the name row) becomes the decision's `<description>` — Camunda Modeler's "Documentation" — on Camunda 7 and Camunda 8; `import` brings it back into Excel. Rule annotations are unchanged.
+- `camunda:inputVariable` (Camunda 7): an optional header row, enabled with `header.inputVariableOffset` (e.g. `4` with `rules.startOffset: 5`), sets the input variable per input column. For Camunda 8 the attribute is not emitted (with a warning), and an entry that refers to it is an error. `import` adds the row automatically and prints the layout to convert back with.
+- README: a "Supported DMN features" matrix for Camunda 7 and Camunda 8, and the list of what is out of scope.
+
+### Fixed
+
+- An input's technical name may be any FEEL expression (`amount * 1.2`, `date(orderDate)`), and it is now FEEL syntax-checked, with the error reported at its cell. Before, it was not checked, and a valid expression became the clause `id` verbatim, which is not a valid XML id: Camunda 7 and Camunda 8 both refused to parse the file. Clause ids are now derived separately (`amount_1_2`); plain names such as `region` or `customer.age` keep their ids, so existing output is unchanged.
+- FEEL expressions in `string` and `boolean` cells are no longer rejected: inputs such as `starts with(?, "A")`, `matches(?, "^A")`, `string length(?) > 3`, `? = otherVar`, `? = flag`, and outputs such as `"A" + suffix`, `upper case(name)`, `if a then "x" else "y"`, `a > b`. A bare word (`EU`, `flag`) is still reported as a missing quote, and literals are still checked against the column type. `types.string.allowExpressions` and `types.boolean.allowExpressions` now take effect (they were ignored); `types.boolean.allowExpressions` defaults to `true`. `outputEntries.autoQuote` no longer wraps an expression in quotes.
 
 ## [1.0.2] — 2026-12-08
 

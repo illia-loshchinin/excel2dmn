@@ -1,4 +1,5 @@
-// Write intermediate model(s) back into the Excel template (4-row, or 5-row when allowed-values enabled).
+// Write intermediate model(s) back into the Excel template (4-row header, plus the optional
+// allowed-values and input-variable rows when the config enables them).
 import ExcelJS from 'exceljs';
 
 const SHEET_NAME_MAX = 31; // Excel sheet-name limit
@@ -46,12 +47,16 @@ export async function modelsToWorkbook(models, cfg, outPath) {
       ...(d.name && d.name !== d.id
         ? [{ marker: m.name, name: d.name, type: '', label: '', allowed: '' }]
         : []),
+      ...(d.description
+        ? [{ marker: m.description, name: d.description, type: '', label: '', allowed: '' }]
+        : []),
       ...d.inputs.map((i, index) => ({
         marker: m.input,
         name: i.expression,
         type: i.typeRef,
         label: i.label || '',
         allowed: i.allowedValues || '',
+        inputVariable: i.inputVariable || '',
         kind: 'input',
         index,
       })),
@@ -87,6 +92,8 @@ export async function modelsToWorkbook(models, cfg, outPath) {
       ws.getCell(1 + H.labelOffset, col).value = c.label || null;
       if (H.allowedValuesOffset != null)
         ws.getCell(1 + H.allowedValuesOffset, col).value = c.allowed || null;
+      if (H.inputVariableOffset != null)
+        ws.getCell(1 + H.inputVariableOffset, col).value = c.inputVariable || null;
     });
     // COLLECT aggregator (SUM/MIN/MAX/COUNT) sits in the policy column at M+aggregatorOffset.
     if (d.aggregation) ws.getCell(1 + cfg.hitPolicy.aggregatorOffset, 1).value = d.aggregation;
@@ -111,7 +118,13 @@ export async function modelsToWorkbook(models, cfg, outPath) {
     // styling
     const fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDEBF7' } };
     const headerRows =
-      H.allowedValuesOffset != null ? H.allowedValuesOffset + 1 : H.labelOffset + 1;
+      Math.max(
+        H.nameOffset,
+        H.typeOffset,
+        H.labelOffset,
+        H.allowedValuesOffset ?? 0,
+        H.inputVariableOffset ?? 0,
+      ) + 1;
     for (let r = 1; r <= headerRows; r++)
       for (let c = 1; c <= columns.length; c++) ws.getCell(r, c).fill = fill;
     ws.views = [{ state: 'frozen', ySplit: headerRows }];

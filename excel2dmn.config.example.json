@@ -10,7 +10,8 @@
     "nameOffset": 1,
     "typeOffset": 2,
     "labelOffset": 3,
-    "allowedValuesOffset": null
+    "allowedValuesOffset": null,
+    "inputVariableOffset": null
   },
   "markers": {
     "id": "id",
@@ -19,6 +20,7 @@
     "output": "output",
     "policy": "policy",
     "annotations": "annotations",
+    "description": "description",
     "annotationSeparator": " | ",
     "caseInsensitive": true
   },
@@ -103,7 +105,7 @@
       "allowExpressions": true
     },
     "boolean": {
-      "allowExpressions": false
+      "allowExpressions": true
     }
   },
   "validation": {
