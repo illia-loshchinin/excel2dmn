@@ -25,3 +25,6 @@ coverage/
 /output/
 
 /sandbox.config.backup.*
+
+# Maven build output of the engine harnesses
+test/engine/*/target/

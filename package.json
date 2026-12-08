@@ -59,7 +59,8 @@
     "licenses": "license-checker --production --summary",
     "licenses:check": "license-checker --production --onlyAllow 'MIT;MIT*;ISC;BSD-2-Clause;BSD-3-Clause;Apache-2.0;0BSD;Unlicense;CC0-1.0;(MIT OR GPL-3.0-or-later);(MIT AND Zlib);(WTFPL OR MIT)' --excludePackages 'buffers@0.1.1'",
     "licenses:notices": "node scripts/third-party-notices.js",
-    "prepublishOnly": "npm run lint && npm test && npm run licenses:notices"
+    "prepublishOnly": "npm run lint && npm test && npm run licenses:notices",
+    "test:engine": "node test/engine/run.mjs"
   },
   "dependencies": {
     "ajv": "^8.20.0",

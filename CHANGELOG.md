@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:engine` (and an `Engine check` workflow): converted decision tables are evaluated by the real Camunda 7 and Camunda 8 decision engines — hit policies, aggregators, ranges, lists, negation, booleans, decimals and multiple outputs — not only re-parsed.
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.
