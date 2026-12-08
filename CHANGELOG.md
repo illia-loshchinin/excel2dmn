@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- CI measures test coverage (`npm run test:coverage`, v8) and fails when it drops below the thresholds in `vitest.config.js`; the lcov report is uploaded as a build artifact.
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.
