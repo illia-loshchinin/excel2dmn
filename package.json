@@ -69,6 +69,7 @@
     "feelin": "^8.3.1"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
     "fast-check": "^4.11.0",
     "license-checker": "^25.0.1",
