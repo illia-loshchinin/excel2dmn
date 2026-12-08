@@ -61,8 +61,17 @@ case $security_options in
         fail "Use a local Docker Engine with standard UID/GID mapping; rootless Docker and userns-remap are not supported."
         ;;
 esac
-docker --context "$context" image inspect excel2dmn:local >/dev/null 2>&1 ||
-    fail "Local image unavailable. From this checkout run: docker build -t excel2dmn:local ."
+image=${EXCEL2DMN_SANDBOX_IMAGE:-excel2dmn:local}
+if [ -n "${EXCEL2DMN_SANDBOX_IMAGE:-}" ]; then
+    case $image in *"$newline"*|*"$carriage_return"*) fail "Invalid image reference." ;; esac
+    printf '%s\n' "$image" | grep -Eq '^([a-z0-9][a-z0-9._:/-]*@)?sha256:[0-9a-f]{64}$' ||
+        fail "Use an immutable Docker image ID or repository digest."
+fi
+image_id=$(docker --context "$context" image inspect --format '{{.Id}}' -- "$image") ||
+    fail "Image not available locally. Install the approved image first."
+case $image_id in *"$newline"*|*"$carriage_return"*) fail "Invalid Docker image ID." ;; esac
+printf '%s\n' "$image_id" | grep -Eq '^sha256:[0-9a-f]{64}$' ||
+    fail "Docker did not return an immutable image ID."
 
 umask 077
 output=$(mktemp -d "${parent%/}/${name%.*}.dmn.XXXXXX") || fail "Could not create a fresh output directory."
@@ -74,7 +83,7 @@ if docker --context "$context" run --rm --pull=never --init \
     --env NODE_OPTIONS=--max-old-space-size=512 \
     --mount "type=bind,src=$input,dst=/input/workbook.xlsx,readonly" \
     --mount "type=bind,src=$output,dst=/output" \
-    excel2dmn:local convert /input/workbook.xlsx --out-dir /output --platform "$platform" </dev/null; then
+    "$image_id" convert /input/workbook.xlsx --out-dir /output --platform "$platform" </dev/null; then
     exit 0
 else
     status=$?

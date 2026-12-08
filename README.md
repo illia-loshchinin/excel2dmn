@@ -59,6 +59,8 @@ npx excel2dmn rules.xlsx
 
 ## Quickstart
 
+On Windows, macOS or Linux without host Node.js, see the [Docker Sandbox guide](./docs/DOCKER-SANDBOX.md).
+
 ```bash
 # 1. Scaffold a template, open it in Excel and fill in your rules
 excel2dmn init --name "Shipping Rate" -o shipping_DMN.xlsx
@@ -88,18 +90,53 @@ maximum portability, use `number` or untyped columns instead of the Camunda 7 nu
 
 ---
 
-## Convert Locally With Docker
+## Docker Sandbox
 
-Use an approved local Docker Engine and a non-root Unix shell user who is allowed to use that engine. Docker Compose is not required. This workflow needs standard host UID/GID mapping for the output directory; rootless Docker, userns-remap, remote contexts, and `sudo` are not supported. Build the image explicitly from the checkout (the first build needs registry and npm access):
+### 1. Build the image locally
+
+With Docker and Compose available, clone `main` for the latest development version
+(not necessarily released):
 
 ```bash
-docker build -t excel2dmn:local .
-./scripts/docker-convert.sh '/path/to/shipping_DMN.xlsx' camunda8
+git clone --branch main https://github.com/illia-loshchinin/excel2dmn.git
+cd excel2dmn
 ```
 
-Use only the image you just built from a trusted checkout: `excel2dmn:local` is a mutable local tag, not a verified image provenance claim. Omit `camunda8` to use the Camunda 7 default. You can run the script by absolute path from another directory. Paths may contain spaces, but commas, double quotes, and line breaks are not supported. It mounts just the selected workbook read-only and writes DMN files into a **fresh sibling directory** like `shipping_DMN.dmn.A1B2C3/`. Reruns do not replace earlier exports. The script prints the directory; a failed conversion may leave partial output there, so check the exit code before deploying anything.
+**Optional: stable release.** Before building, switch to a published tag that includes
+Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `main`:
 
-The conversion itself has no container networking, uses a read-only root filesystem, and neither builds nor pulls images. No surrounding input directory, host credentials, config JSON, or Docker socket is mounted. The Docker workflow uses built-in converter defaults except for the target platform; use the native CLI for custom config, import, templates, or other flags. Use only workbooks you trust. The converter loads the workbook into memory; the container limits cap resource use but do not make arbitrarily malicious files safe to process. Keep real workbooks, logs, and outputs out of the Git checkout and public CI; confirm your organization's rules before using banking data.
+```bash
+git switch --detach RELEASE_TAG
+```
+
+Then run the setup wizard (use Git Bash on Windows):
+
+```bash
+bash ./excel2dmn-sandbox.sh init
+```
+
+Press Enter to build the local image and Enter again to keep the default converter config.
+Init runs Docker build, names the image `excel2dmn-sandbox:local`, prepares `input/` and
+`output/`, and pins the image ID in `.env`. You do not need to edit `compose.yaml` or
+`sandbox.config.json`. The first build usually downloads the base image and npm dependencies;
+nothing is published. For automation, use `bash ./excel2dmn-sandbox.sh init --build`.
+
+### 2. Run the converter
+
+Put `Rules.xlsx` in `input/`, then run:
+
+```sh
+docker compose run --rm convert "Rules.xlsx"
+docker compose run --rm convert "Rules.xlsx" --out-dir "reports"
+docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
+```
+
+Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
+example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`.
+The container runs offline, with the input and config mounted read-only. See the
+[Docker guide](./docs/DOCKER-SANDBOX.md) for Linux UID/GID settings, optional registry or TAR
+installation, and arbitrary host paths. For import, templates, configuration, or any npm CLI
+flag, use [`docker compose run --rm cli`](./docs/DOCKER-SANDBOX.md#full-cli-same-commands-as-npm).
 
 ---
 

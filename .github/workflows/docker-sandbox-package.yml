@@ -1,0 +1,198 @@
+name: Docker Sandbox package
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify the hardened Docker launcher
+        run: ./scripts/docker-smoke.sh
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Generate the distribution license notices
+        run: npm ci --ignore-scripts && npm run licenses:notices
+      - name: Verify interactive and non-interactive local setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit=$(mktemp -d "$RUNNER_TEMP/local kit.XXXXXX")
+          git archive --format=tar HEAD | tar -xf - -C "$kit"
+          bash "$kit/excel2dmn-sandbox.sh" init --build
+          id=$(docker image inspect --format '{{.Id}}' excel2dmn-sandbox:local)
+          grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=$id" "$kit/.env"
+          test -d "$kit/input"
+          test -d "$kit/output"
+          cmp sandbox.config.json "$kit/sandbox.config.json"
+          # Defaults from a real terminal: local build, keep the current config.
+          printf '\n\n' > "$kit/answers"
+          timeout 90s script -qec "bash '$kit/excel2dmn-sandbox.sh' init" /dev/null < "$kit/answers" > "$kit/wizard.log" ||
+            { cat "$kit/wizard.log" >&2; exit 1; }
+          grep -F 'Image source [1]:' "$kit/wizard.log"
+          grep -F 'Config JSON path' "$kit/wizard.log"
+          test "$(grep -c '^EXCEL2DMN_SANDBOX_IMAGE=' "$kit/.env")" -eq 1
+          cp test/fixtures/shipping_rates_DMN.xlsx "$kit/input/Rules.xlsx"
+          (cd "$kit" && docker compose run --rm convert Rules.xlsx)
+          test "$(find "$kit/output/Rules.dmn" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          docker image rm excel2dmn-sandbox:local
+      - name: Package the exact image and validate offline restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/excel2dmn-sandbox"
+          ./scripts/package-docker-sandbox.sh "$bundle"
+          (cd "$bundle" && sha256sum -c SHA256SUMS)
+          test "$(cat "$bundle/platform.txt")" = 'linux/${{ matrix.arch }}'
+          id=$(cat "$bundle/image-id.txt")
+          docker image rm excel2dmn:local
+          if docker image inspect "$id" >/dev/null 2>&1; then
+            echo "The image was not removed; cannot verify a fresh load" >&2
+            exit 1
+          fi
+          if bash "$bundle/excel2dmn-sandbox.sh" init --archive "$bundle/excel2dmn-image.tar" --sha256 "$(printf '%064d' 0)" --image-id "$id"; then
+            echo "unexpected acceptance of wrong checksum" >&2
+            exit 1
+          fi
+          test ! -e "$bundle/.env"
+          if docker image inspect "$id" >/dev/null 2>&1; then exit 1; fi
+          bash "$bundle/excel2dmn-sandbox.sh" init --archive "$bundle/excel2dmn-image.tar"
+          grep -Fx "EXCEL2DMN_SANDBOX_IMAGE=$id" "$bundle/.env"
+          test "$(docker image inspect --format '{{.Id}}' "$id")" = "$id"
+          dir=$(mktemp -d)
+          trap 'rm -rf -- "$dir"' EXIT
+          cp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          EXCEL2DMN_SANDBOX_IMAGE="$id" ./scripts/docker-convert.sh "$dir/shipping rates.xlsx" camunda8
+          cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          test "$(find "$dir" -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          # Keep the direct Docker interface covered too.
+          mkdir "$dir/configured output"
+          printf '%s\n' '{"platform":"camunda8","output":{"fileNameTemplate":"configured-<decisionId>.dmn"}}' > "$dir/converter config.json"
+          config_hash=$(sha256sum "$dir/converter config.json")
+          docker run --rm --pull=never --init --user "$(id -u):$(id -g)" --network none \
+            --read-only --cap-drop ALL --security-opt=no-new-privileges=true \
+            --memory 768m --pids-limit 64 --cpus 1.0 --env NODE_OPTIONS=--max-old-space-size=512 \
+            --mount "type=bind,src=$dir/shipping rates.xlsx,dst=/input/workbook.xlsx,readonly" \
+            --mount "type=bind,src=$dir/converter config.json,dst=/input/config.json,readonly" \
+            --mount "type=bind,src=$dir/configured output,dst=/output" \
+            "$id" convert /input/workbook.xlsx --out-dir /output --config /input/config.json
+          test "$(sha256sum "$dir/converter config.json")" = "$config_hash"
+          cmp test/fixtures/shipping_rates_DMN.xlsx "$dir/shipping rates.xlsx"
+          test "$(find "$dir/configured output" -type f | wc -l)" -eq 1
+          grep -F 'executionPlatform="Camunda Cloud"' "$dir/configured output/configured-SHIPPING_RATES.dmn"
+      - name: Verify the one-command Compose workflow from the offline kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/excel2dmn-sandbox"
+          project=$(mktemp -d "$RUNNER_TEMP/compose kit.XXXXXX")
+          mkdir "$project/input" "$project/output"
+          cp "$bundle/compose.yaml" "$bundle/.env" "$bundle/sandbox.config.json" "$project/"
+          cp test/fixtures/shipping_rates_DMN.xlsx "$project/input/Shipping Rates.xlsx"
+          cd "$project"
+          sha256sum 'input/Shipping Rates.xlsx' sandbox.config.json > before.sha256
+          docker compose config --format json > compose.resolved.json
+          python3 -c '
+          import json, os
+          model = json.load(open("compose.resolved.json"))["services"]
+          for name, target in [("convert", "/input/inbox"), ("convert-file", "/input/workbook.xlsx")]:
+              s = model[name]
+              assert s["pull_policy"] == "never" and s["network_mode"] == "none"
+              assert s["read_only"] and s["init"] and s["cap_drop"] == ["ALL"]
+              assert s["user"] == f"{os.getuid()}:{os.getgid()}"
+              mounts = {m["target"]: m for m in s["volumes"]}
+              assert set(mounts) == {target, "/input/config.json", "/output"}
+              assert all(m["type"] == "bind" and not m.get("bind", {}).get("create_host_path", False) for m in mounts.values())
+              assert mounts[target]["read_only"] and mounts["/input/config.json"]["read_only"]
+              assert not mounts["/output"].get("read_only", False)
+          '
+          cp 'input/Shipping Rates.xlsx' outside.xlsx
+          for invalid in missing.xlsx ../outside.xlsx; do
+            if docker compose run --rm convert "$invalid"; then exit 1; fi
+          done
+          if docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir '../escape'; then exit 1; fi
+          test ! -e "$project/escape"
+          test ! -e "$project/input/missing.xlsx"
+          ln -s /tmp output/link
+          if docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir 'link/escape'; then exit 1; fi
+          docker compose run --rm convert 'Shipping Rates.xlsx'
+          sha256sum -c before.sha256
+          test "$(find 'output/Shipping Rates.dmn' -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          printf '%s\n' '{"platform":"camunda7","output":{"fileNameTemplate":"configured-<decisionId>.dmn"}}' > sandbox.config.json
+          sha256sum 'input/Shipping Rates.xlsx' sandbox.config.json > before-configured.sha256
+          docker compose run --rm convert 'Shipping Rates.xlsx' --out-dir 'reports/month one' --platform camunda8
+          sha256sum -c before-configured.sha256
+          test "$(find 'output/Shipping Rates.dmn' -name SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          grep -F 'executionPlatform="Camunda Cloud"' 'output/reports/month one'/run.*/configured-SHIPPING_RATES.dmn
+          printf 'not a workbook\n' > input/corrupt.xlsx
+          if docker compose run --rm convert corrupt.xlsx; then exit 1; fi
+          test "$(find output -type d -name 'run.*' | wc -l)" -eq 2
+          test -z "$(find output -name '.pending.*' -print)"
+          test "$(find output -name '*SHIPPING_RATES.dmn' -type f | wc -l)" -eq 2
+          sha256sum -c before-configured.sha256
+          mkdir -p 'input/batch sources/nested'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/A.xlsx'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/B.XLSX'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/~$locked.xlsx'
+          cp 'input/Shipping Rates.xlsx' 'input/batch sources/nested/ignored.xlsx'
+          printf 'broken workbook\n' > 'input/batch sources/Bad.xlsx'
+          if docker compose run --rm convert --input-dir 'batch sources' --out-dir batch; then
+            echo "expected nonzero status from partial batch" >&2
+            exit 1
+          fi
+          for name in A B; do
+            test "$(find "output/batch/$name.dmn" -name configured-SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          done
+          test "$(find output/batch -name '*.dmn' -type f | wc -l)" -eq 2
+          rm 'input/batch sources/Bad.xlsx'
+          docker compose run --rm convert --input-dir 'batch sources' --out-dir batch
+          test "$(find output/batch -name '*.dmn' -type f | wc -l)" -eq 4
+          test -z "$(find output -name '.pending.*' -print)"
+          cp "$bundle/excel2dmn-sandbox.sh" "$project/"
+          workbooks=$(mktemp -d "$RUNNER_TEMP/workbooks.XXXXXX")
+          git_fixture="$GITHUB_WORKSPACE/test/fixtures/shipping_rates_DMN.xlsx"
+          cp "$git_fixture" "$workbooks/shipping rules.xlsx"
+          cd "$workbooks"
+          sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx'
+          test "$(find 'shipping rules.dmn' -name configured-SHIPPING_RATES.dmn -type f | wc -l)" -eq 1
+          sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx' --out-dir 'chosen output' --platform camunda8
+          grep -F 'executionPlatform="Camunda Cloud"' 'chosen output'/run.*/configured-SHIPPING_RATES.dmn
+          cmp "$git_fixture" 'shipping rules.xlsx'
+          if sh "$project/excel2dmn-sandbox.sh" 'shipping rules.xlsx' --out-dir .; then
+            echo "unexpected broad output mount" >&2
+            exit 1
+          fi
+      - name: Compare all Docker CLI commands with the packed npm CLI
+        run: ./scripts/docker-cli-parity.sh "$RUNNER_TEMP/excel2dmn-sandbox"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: excel2dmn-sandbox-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/excel2dmn-sandbox
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-git-bash:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the launcher in Git Bash with a Docker stub
+        shell: bash
+        run: bash scripts/test-git-bash-launcher.sh
