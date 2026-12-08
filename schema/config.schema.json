@@ -10,6 +10,7 @@
     "nullableString": { "type": ["string", "null"] }
   },
   "properties": {
+    "configVersion": { "type": "integer", "minimum": 1 },
     "sheet": {
       "type": "object",
       "properties": {

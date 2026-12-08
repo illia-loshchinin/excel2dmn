@@ -99,6 +99,34 @@ Then:
     --source-tag vX.Y.Z
   ```
 
+## Rolling back a bad release
+
+npm versions are permanent, so "rollback" means pointing users at the previous good
+version and stopping new installs of the bad one. `excel2dmn` is stateless and its config
+format is versioned (`configVersion`), so older releases keep working with existing files.
+
+1. **Point `latest` at the previous release** (needs publish rights; run from a logged-in
+   shell, or re-run the Release workflow on the old tag only if provenance is needed):
+
+   ```bash
+   npm dist-tag add excel2dmn@<previous-version> latest
+   ```
+
+2. **Deprecate the bad version** so installs warn, without breaking pinned users:
+
+   ```bash
+   npm deprecate excel2dmn@<bad-version> "Broken: <reason>. Use <previous-version>."
+   ```
+
+3. **Fix forward**: land the fix and publish a new patch version (never re-tag).
+4. **Docker Sandbox users**: the image is pinned by ID in `.env`; rebuild from the previous
+   tag (`git switch --detach v<previous-version>` then `bash ./excel2dmn-sandbox.sh init --build`).
+5. **Verify**: `npx excel2dmn@latest --version` prints the previous version.
+
+A config file written for a newer release (higher `configVersion`) is refused by an older
+excel2dmn with an actionable error instead of being misread; lower `configVersion` or
+remove the new options to use the older release.
+
 ## Adding provenance to an existing release
 
 For a release published before provenance existed (e.g. `v1.0.0`), run the

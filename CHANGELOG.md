@@ -8,6 +8,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Config files may declare `configVersion` (an integer, currently `1`). A missing value means `1`, so every existing config keeps working. A config that declares a newer version than the installed excel2dmn understands is refused with a clear message, so rolling the tool back never silently misreads a config written by a newer release. Older versions will be migrated in memory with a warning once a format change needs it.
+- `RELEASING.md` documents how to roll a release back (move the `latest` dist-tag, deprecate the bad version, pin the previous Docker image).
+- `excel2dmn convert --diagnostics <file>` writes a local JSON bundle for bug reports: tool, Node and OS versions, the options used, the non-default config, and per sheet the hit policy, column types, rule count and every warning or error with its `Sheet!Cell` location. Nothing is sent anywhere, paths and cell values are left out, and a failure to write the file never changes the conversion's exit code.
 - Decision description: a `description` marker column (value in the name row) becomes the decision's `<description>` — Camunda Modeler's "Documentation" — on Camunda 7 and Camunda 8; `import` brings it back into Excel. Rule annotations are unchanged.
 - `camunda:inputVariable` (Camunda 7): an optional header row, enabled with `header.inputVariableOffset` (e.g. `4` with `rules.startOffset: 5`), sets the input variable per input column. For Camunda 8 the attribute is not emitted (with a warning), and an entry that refers to it is an error. `import` adds the row automatically and prints the layout to convert back with.
 - README: a "Supported DMN features" matrix for Camunda 7 and Camunda 8, and the list of what is out of scope.

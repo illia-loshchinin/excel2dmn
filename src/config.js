@@ -3,7 +3,23 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 
+/**
+ * Version of the config file format this release understands. Bump it (and add a migration to
+ * CONFIG_MIGRATIONS) whenever a change would make an older config mean something different.
+ * Files without `configVersion` are version 1, so every config written before this key existed
+ * keeps working.
+ */
+export const CONFIG_VERSION = 1;
+
+/**
+ * Upgrades from one config version to the next: `{ from: n, migrate(config) -> config }`.
+ * Empty: version 1 is the first versioned format. `migrate` receives the user's config (not the
+ * merged defaults) and returns the config in version `from + 1`.
+ */
+export const CONFIG_MIGRATIONS = Object.freeze([]);
+
 export const DEFAULT_CONFIG = Object.freeze({
+  configVersion: CONFIG_VERSION,
   sheet: { match: 'contains', value: 'DMN', caseInsensitive: true },
   // Default: 4-row header (marker/name/type/label), rules start at M+4.
   // To use allowed values, set allowedValuesOffset: 3 and labelOffset: 4 and
@@ -194,6 +210,32 @@ export function unknownConfigKeys(user, defaults = DEFAULT_CONFIG, prefix = '') 
   return out;
 }
 
+/**
+ * Bring a user's config file up to `current`. A newer file is refused rather than guessed at: after
+ * rolling excel2dmn back, a config written by a newer release must fail loudly, not silently
+ * mean something else.
+ */
+export function migrateConfig(
+  fileConfig,
+  { source = 'config', current = CONFIG_VERSION, migrations = CONFIG_MIGRATIONS } = {},
+) {
+  const version = Object.hasOwn(fileConfig, 'configVersion') ? fileConfig.configVersion : 1;
+  if (!Number.isInteger(version) || version < 1)
+    throw new Error(`Invalid ${source}:\n  configVersion must be an integer >= 1`);
+  if (version > current)
+    throw new Error(
+      `${source} has configVersion ${version}, but this excel2dmn understands up to ${current}. ` +
+        `Upgrade excel2dmn, or set configVersion to ${current} if the file does not use newer options.`,
+    );
+  let migrated = fileConfig;
+  for (let from = version; from < current; from++) {
+    const step = migrations.find((m) => m.from === from);
+    if (!step) throw new Error(`No migration from configVersion ${from} to ${from + 1}`);
+    migrated = step.migrate(migrated);
+  }
+  return migrated === fileConfig ? fileConfig : { ...migrated, configVersion: current };
+}
+
 const warnToStderr = (msg) => console.error(`warning: ${msg}`);
 
 /**
@@ -225,6 +267,14 @@ export function loadConfig({
     // Checked before merging: deepMerge would spread a string or null into an object.
     if (!isObject(fileConfig))
       throw new Error(`Invalid config ${path}:\n  config must be a JSON object`);
+    const migrated = migrateConfig(fileConfig, { source: path });
+    if (migrated !== fileConfig) {
+      onWarning(
+        `${path} uses configVersion ${fileConfig.configVersion ?? 1}; ` +
+          `migrated in memory to ${migrated.configVersion} (update the file to silence this)`,
+      );
+      fileConfig = migrated;
+    }
     // Unknown keys are ignored, so a typo would silently fall back to the default (spec §7.1).
     for (const key of unknownConfigKeys(fileConfig))
       onWarning(`unknown config key "${key}" in ${path} (ignored)`);
