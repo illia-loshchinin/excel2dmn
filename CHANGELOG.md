@@ -6,6 +6,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A `Nightly` workflow that builds and tests against the newest dependencies (within `package.json` ranges nightly, newest majors weekly), runs the licence and audit gates on them, and opens a tracking issue when they break.
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.

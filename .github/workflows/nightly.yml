@@ -1,0 +1,109 @@
+name: Nightly
+# Early warning for dependency drift. CI runs the committed lockfile, so it stays green while the
+# ecosystem moves underneath it. This workflow installs what a new user (or the next Dependabot
+# run) would get, and tells us when that breaks the build — before a release is blocked by it.
+#
+#  - latest-in-range: every dependency at the newest version package.json allows (lockfile ignored),
+#    on each supported Node plus the newest Node release. Runs nightly.
+#  - latest-majors: every dependency at its newest major (npm-check-updates), weekly. A failure
+#    here is a to-do, not an incident: it names the upgrades that need work.
+# On a failure a single tracking issue is opened (or commented on). Nothing is committed or published.
+on:
+  schedule:
+    - cron: '23 3 * * *' # nightly, 03:23 UTC
+    - cron: '47 3 * * 1' # weekly, Monday 03:47 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  latest-in-range:
+    # The weekly run only does latest-majors.
+    if: github.event.schedule != '47 3 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24, current]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+      # --no-package-lock: resolve from package.json alone, as a fresh install would.
+      - run: npm install --no-package-lock --ignore-scripts
+      - name: Record what resolved
+        run: |
+          {
+            echo "### Resolved on Node $(node -v)"
+            echo '```'
+            npm ls --depth=0
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: node bin/excel2dmn.js definitions/shipping_rates_DMN.xlsx --out-dir dist --validate-only
+      # The two gates that broke a release before (a new transitive license, a new advisory).
+      - run: npm run licenses:check
+      - run: npm audit --omit=dev --audit-level=high
+
+  latest-majors:
+    # Weekly, and on a manual run; skipped on the nightly schedule.
+    if: github.event.schedule != '23 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Raise every dependency to its newest major
+        run: |
+          npx --yes npm-check-updates@23.1.1 --upgrade --target latest
+          {
+            echo '### Upgrades tried'
+            echo '```diff'
+            git diff -U0 -- package.json | grep -E '^[+-] ' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: npm install --no-package-lock --ignore-scripts
+      - run: npm run lint
+      - run: npm test
+      - run: node bin/excel2dmn.js definitions/shipping_rates_DMN.xlsx --out-dir dist --validate-only
+      - run: npm run licenses:check
+      - run: npm audit --omit=dev --audit-level=high
+
+  report:
+    needs: [latest-in-range, latest-majors]
+    if: always() && contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      IN_RANGE: ${{ needs.latest-in-range.result }}
+      MAJORS: ${{ needs.latest-majors.result }}
+    steps:
+      - name: Open or update the tracking issue
+        run: |
+          title='Nightly: dependency check failed'
+          body="The nightly dependency check failed.
+
+          - latest versions within package.json ranges: **${IN_RANGE}**
+          - latest major versions (weekly): **${MAJORS}**
+
+          Run: ${RUN_URL}"
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
