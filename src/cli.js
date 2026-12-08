@@ -80,17 +80,43 @@ export function shellQuote(s) {
   return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+/** What made `import` add header rows: allowed values and/or camunda:inputVariable. */
+function layoutNotes(models) {
+  const cols = models.flatMap((m) => [...m.decisions[0].inputs, ...m.decisions[0].outputs]);
+  return [
+    ...(cols.some((c) => c.allowedValues) ? ['allowed values'] : []),
+    ...(cols.some((c) => c.inputVariable) ? ['camunda:inputVariable'] : []),
+  ];
+}
+
+/** The header/rules settings the imported template uses, as config JSON. */
+function layoutConfig(cfg) {
+  const { labelOffset, allowedValuesOffset, inputVariableOffset } = cfg.header;
+  const header = [
+    ...(allowedValuesOffset != null ? [`"allowedValuesOffset": ${allowedValuesOffset}`] : []),
+    `"labelOffset": ${labelOffset}`,
+    ...(inputVariableOffset != null ? [`"inputVariableOffset": ${inputVariableOffset}`] : []),
+  ];
+  return `"header": { ${header.join(', ')} } and "rules": { "startOffset": ${cfg.rules.startOffset} }`;
+}
+
 async function importAction(input, opts) {
   const cfg = loadConfig({ configPath: opts.config });
   const out = opts.out ? resolve(opts.out) : undefined;
-  const { path, models, platform, layoutUpgraded } = await importDmn(resolve(input), {
+  const {
+    path,
+    models,
+    platform,
+    layoutUpgraded,
+    config: layout,
+  } = await importDmn(resolve(input), {
     config: cfg,
     out,
   });
   console.log(`✓ imported ${models.length} decision(s) → ${path}`);
   if (layoutUpgraded)
     console.log(
-      '  ℹ the DMN has allowed values, so the template uses the 5-row header; to convert it back, set "header": { "allowedValuesOffset": 3, "labelOffset": 4 } and "rules": { "startOffset": 5 } in your config',
+      `  ℹ the DMN has ${layoutNotes(models).join(' and ')}, so the template adds header rows for them; to convert it back, set ${layoutConfig(layout)} in your config`,
     );
   if (platform === 'camunda8') {
     console.log(

@@ -126,6 +126,28 @@ export function validateEntry(text, typeRef, unit, cfg) {
   return null;
 }
 
+/** Whether `text` is a single FEEL name (`cellInput`, `order total`) — for camunda:inputVariable. */
+export function isFeelName(text) {
+  const { hasError, tree } = analyzeFeel(text, 'expression');
+  if (hasError) return false;
+  const [node] = topItems(tree, 'expression');
+  return (
+    Boolean(node) && node.name === 'VariableName' && node.from === 0 && node.to === text.length
+  );
+}
+
+/** The variable names an entry refers to (`amt > 10` → {'amt'}). Empty on a syntax error. */
+export function feelNames(text, unit) {
+  const { hasError, tree } = analyzeFeel(text, unit);
+  const names = new Set();
+  if (hasError) return names;
+  const cursor = tree.cursor();
+  do {
+    if (cursor.type.name === 'VariableName') names.add(text.slice(cursor.from, cursor.to));
+  } while (cursor.next());
+  return names;
+}
+
 /** Memoizing validator keyed by (typeRef, unit, text) — decision tables repeat values heavily. */
 export function createEntryValidator(cfg) {
   const cache = new Map();

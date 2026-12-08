@@ -70,10 +70,15 @@ export async function readWorkbook(path) {
  * Build the rows of a decision-table sheet in the default 4-row layout
  * (marker / name / type / label), or the 5-row layout when any column has
  * `allowed` and `allowedValues: true` is passed (allowed-values row above the label).
+ * `inputVariable: true` adds a camunda:inputVariable row below the label row.
  *
  * columns: [{ marker, name, type?, label?, allowed? }], rules: 2D array aligned to columns.
  */
-export function decisionSheet(columns, rules = [], { allowedValues = false } = {}) {
+export function decisionSheet(
+  columns,
+  rules = [],
+  { allowedValues = false, inputVariable = false } = {},
+) {
   const rows = [
     columns.map((c) => c.marker),
     columns.map((c) => c.name ?? null),
@@ -81,12 +86,19 @@ export function decisionSheet(columns, rules = [], { allowedValues = false } = {
   ];
   if (allowedValues) rows.push(columns.map((c) => c.allowed ?? null));
   rows.push(columns.map((c) => c.label ?? null));
+  if (inputVariable) rows.push(columns.map((c) => c.inputVariable ?? null));
   return [...rows, ...rules];
 }
 
 /** Config overrides that enable the 5-row allowed-values layout. */
 export const ALLOWED_VALUES_LAYOUT = {
   header: { allowedValuesOffset: 3, labelOffset: 4 },
+  rules: { startOffset: 5 },
+};
+
+/** Config overrides that add the camunda:inputVariable row below the 4-row header. */
+export const INPUT_VARIABLE_LAYOUT = {
+  header: { inputVariableOffset: 4 },
   rules: { startOffset: 5 },
 };
 

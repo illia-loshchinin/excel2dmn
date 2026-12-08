@@ -1217,3 +1217,33 @@ loadConfig({ overrides: { platform: 'camunda8' } }))` then `buildDmn` equals `dm
   `aggregation`, `inputs`, `outputs` and on every rule's `inputEntries`, `outputEntries`,
   `description`.
 - **Spec:** §1 lossless; §4.
+
+---
+
+## Decision description, input variables and FEEL input expressions
+
+### IMPORT-129 — a decision description round-trips
+
+- **Given** a C7 DMN made from W-C7 plus a `description` column (`Fee rules`, two lines).
+- **When** import, then convert the workbook back.
+- **Then** the workbook has a `description` column holding the text; the re-converted DMN is
+  byte-identical.
+- **Spec:** §3.2 `description` marker, §16.
+
+### IMPORT-130 — `camunda:inputVariable` round-trips with an announced layout
+
+- **Given** a C7 DMN whose `amount` input has `camunda:inputVariable="amt"` (made with
+  `header.inputVariableOffset: 4`, `rules.startOffset: 5`).
+- **When** import with the default config, then convert back with the announced layout.
+- **Then** import stdout names `camunda:inputVariable`, `"inputVariableOffset": 4` and
+  `"startOffset": 5`; the workbook holds `amt` in row 5 of the `amount` column; the re-converted
+  DMN is byte-identical.
+- **Spec:** §3.2, §16.
+
+### IMPORT-131 — a FEEL input expression round-trips
+
+- **Given** a C7 DMN made from a sheet whose input expression is `amount * 1.2`.
+- **When** import, then convert back.
+- **Then** the workbook name cell is `amount * 1.2`; the re-converted DMN is byte-identical
+  (clause id `amount_1_2`).
+- **Spec:** §3.2, §6.4, §16.

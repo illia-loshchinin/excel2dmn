@@ -80,17 +80,20 @@ So enabling allowed values is the three-line config `{ header: { allowedValuesOf
 
 **Every header row is an independent integer offset from the marker row _M_** — there are no hard-coded row positions. Each is a config key (§7.1):
 
-| Config key                   | Row read                                    | Default     | With allowed values |
-| ---------------------------- | ------------------------------------------- | ----------- | ------------------- |
-| `header.nameOffset`          | technical name / `id`·`name`·`policy` value | `1` (_M+1_) | `1`                 |
-| `header.typeOffset`          | `typeRef`                                   | `2` (_M+2_) | `2`                 |
-| `header.allowedValuesOffset` | allowed values (`null` ⇒ row absent)        | `null`      | `3` (_M+3_)         |
-| `header.labelOffset`         | human label                                 | `3` (_M+3_) | `4` (_M+4_)         |
-| `rules.startOffset`          | first rule row                              | `4` (_M+4_) | `5` (_M+5_)         |
+| Config key                   | Row read                                      | Default     | With allowed values                 |
+| ---------------------------- | --------------------------------------------- | ----------- | ----------------------------------- |
+| `header.nameOffset`          | technical name / `id`·`name`·`policy` value   | `1` (_M+1_) | `1`                                 |
+| `header.typeOffset`          | `typeRef`                                     | `2` (_M+2_) | `2`                                 |
+| `header.allowedValuesOffset` | allowed values (`null` ⇒ row absent)          | `null`      | `3` (_M+3_)                         |
+| `header.labelOffset`         | human label                                   | `3` (_M+3_) | `4` (_M+4_)                         |
+| `header.inputVariableOffset` | `camunda:inputVariable` (`null` ⇒ row absent) | `null`      | `5` (_M+5_), with `startOffset` `6` |
+| `rules.startOffset`          | first rule row                                | `4` (_M+4_) | `5` (_M+5_)                         |
+
+The **input-variable row** (Camunda 7 `camunda:inputVariable`) is opt-in the same way: `{ header: { inputVariableOffset: 4 }, rules: { startOffset: 5 } }` puts it below the label row. Only `input` columns read it; a blank cell ⇒ no attribute. The value must be a FEEL name (`cellInput`, `amt`) — anything else is an error at its cell. It is emitted as `<input … camunda:inputVariable="amt">` for Camunda 7. Camunda 8 has no such attribute (entries use `?`): it is **not emitted, with a warning**, and an input entry that refers to the variable is an **error** (it would otherwise silently never match). `import` of a DMN that carries input variables adds this row automatically and prints the layout to convert it back with.
 
 Set any of these to re-order or relocate the header rows for a team's template; the parser reads `cell(M + <offset>)` for each, independently.
 
-Each column's **role and coordinates** are read from the marker row: every column that carries `id`/`name`/`input`/`output`/`policy`/`annotations` is recorded with its column index. Column order is preserved left-to-right.
+Each column's **role and coordinates** are read from the marker row: every column that carries `id`/`name`/`description`/`input`/`output`/`policy`/`annotations` is recorded with its column index. Column order is preserved left-to-right.
 
 Rules begin on the **first row after the header** (row _M+4_ by default; _M+5_ when the allowed-values row is enabled) and are detected by **data in the `input`/`output` columns** — there is no rule-id anchor column (§3.3).
 
@@ -100,6 +103,7 @@ Rules begin on the **first row after the header** (row _M+4_ by default; _M+5_ w
 - `name` → **optional** marker carrying the **decision display name**. Its value at row _M+1_ becomes `decision.name` **verbatim** (as-is, no sanitization), overriding the `id`-derived default. At most one `name` column. Not a data column.
 - `input` → a DMN **input clause**. `inputExpression.text` = row _M+1_ name — a variable (`orderTotal`), a path (`customer.age`) or any FEEL expression (`amount * 1.2`, `date(orderDate)`); it is FEEL syntax-checked unless `validation.feel.mode` is `off` (§3b) — `typeRef` = row _M+2_, `label` = row _M+3_ (or _M+4_ when allowed values are enabled), optional **allowed values** = row _M+3_ → `<inputValues>` (§3.6).
 - `output` → a DMN **output clause**. `name` = row _M+1_, `typeRef` = row _M+2_, `label` = row _M+3_ (or _M+4_ when allowed values are enabled), optional **allowed values** = row _M+3_ → `<outputValues>` (§3.6).
+- `description` → **optional** marker carrying the **decision description** (Camunda Modeler's "Documentation" of the decision). Its value at row _M+1_ becomes `<decision><description>` **verbatim** (line breaks kept), on both platforms; `import` writes it back into a `description` column. At most one `description` column. Not a data column. Not to be confused with `annotations`, which describe individual **rules**.
 - `policy` → **table-level hit policy** carrier (see §3.4). Not a data column.
 - `annotations` → the rule **`<description>`**. **Optional.** Only the **marker** matters — there is **no clause, no name, no dedicated `<annotation>`/`<annotationEntry>` tag**. For each rule row, the annotation cell's **free text** (if any) becomes that rule's `description`, emitted inline as `<rule id="…"><description>value</description>…</rule>` (this is how Camunda's decision-table "Annotations" column is stored). Empty cell ⇒ no `<description>` for that rule. The `M+1`/`M+2`/`M+3` rows don't apply. If **more than one** `annotations` column exists, their non-empty values are joined with `markers.annotationSeparator` (default `" | "`) into the single `description`. Not FEEL-validated, not quoted.
 - _blank **or any cell not matching a recognized marker keyword**_ → **helper** column. This covers empty marker cells and marker-row cells holding arbitrary text such as a literal banner like `NOT PART OF DMN` (seen at `L1` in the reference), or helper columns like `No.`, a lookup/notes column, an internal-code column, etc. Only the exact keywords in `markers.*` (case-insensitive, trimmed) are roles; **everything else is a helper column, ignored entirely** — not read into the JSON and never written to the DMN.
@@ -580,6 +584,7 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     "typeOffset": 2, // typeRef at markerRow + typeOffset
     "labelOffset": 3, // label at markerRow + labelOffset
     "allowedValuesOffset": null, // null = no allowed-values row (default); set 3 to enable it above the label
+    "inputVariableOffset": null, // null = no camunda:inputVariable row (default); e.g. 4 (+ rules.startOffset 5)
   },
 
   // --- marker keywords (row-M cell text → role). Rename freely. ---
@@ -590,6 +595,7 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     "output": "output",
     "policy": "policy",
     "annotations": "annotations", // 0+ columns → rule <description> (free text)
+    "description": "description", // 0..1 column → decision <description> (value at M+1)
     "annotationSeparator": " | ", // join value when multiple Annotations columns
     "caseInsensitive": true, // match marker cells ignoring case/whitespace
   },

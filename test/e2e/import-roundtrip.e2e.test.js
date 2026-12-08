@@ -20,6 +20,7 @@ import {
   readWorkbook,
   decisionSheet,
   ALLOWED_VALUES_LAYOUT,
+  INPUT_VARIABLE_LAYOUT,
   parseDmn,
   firstTable,
   readText,
@@ -2217,6 +2218,80 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
         })),
       });
       again.forEach((m, k) => expect(pick(m.decisions[0])).toEqual(pick(models[k].decisions[0])));
+    });
+  });
+
+  describe('N. decision description, input variables and FEEL input expressions', () => {
+    it('IMPORT-129 a decision description round-trips', async () => {
+      const text = 'Fee rules\napproved 2026';
+      const { xml1, xml2, back } = await roundTrip({
+        sheets: {
+          'Fees DMN': feesSheet({
+            edit: (cols, rules) =>
+              insertCol(cols, rules, 3, { marker: 'description', name: text }, []),
+          }),
+        },
+      });
+      expect(xml1).toContain('<description>Fee rules\napproved 2026</description>');
+      expect(xml2).toBe(xml1);
+      const { rows } = onlySheet(back);
+      const v = sheetView(rows);
+      const descCol = v.markers.findIndex((m) => m === 'description');
+      expect(descCol).toBeGreaterThanOrEqual(0);
+      expect(v.at(v.M + 1, descCol)).toBe(text);
+    });
+
+    it('IMPORT-130 camunda:inputVariable round-trips with an announced layout', async () => {
+      writeJson('iv.json', INPUT_VARIABLE_LAYOUT);
+      await book('iv_DMN.xlsx', {
+        'Iv DMN': decisionSheet(
+          [
+            { marker: 'ID', name: 'IV' },
+            {
+              marker: 'input',
+              name: 'amount',
+              type: 'integer',
+              label: 'Amount',
+              inputVariable: 'amt',
+            },
+            { marker: 'input', name: 'region', type: 'string', label: 'Region' },
+            { marker: 'output', name: 'res', type: 'string', label: 'Result' },
+          ],
+          [
+            [null, 'amt > 10', '"EU"', '"HIGH"'],
+            [null, '-', '-', '"LOW"'],
+          ],
+          { inputVariable: true },
+        ),
+      });
+      convertOk('iv_DMN.xlsx', 'out1', ['--config', 'iv.json']);
+      const xml1 = readText(p('out1', 'IV.dmn'));
+      expect(xml1).toContain('camunda:inputVariable="amt"');
+      const { r, wb } = await importOk(join('out1', 'IV.dmn'), 'back.xlsx');
+      expect(r.stdout).toContain('camunda:inputVariable');
+      expect(r.stdout).toMatch(/"inputVariableOffset": 4/);
+      expect(r.stdout).toMatch(/"startOffset": 5/);
+      const v = sheetView(onlySheet(wb).rows);
+      const amountCol = v.inputs.find((c) => v.at(v.M + 1, c) === 'amount');
+      expect(v.at(v.M + 4, amountCol)).toBe('amt');
+      convertOk('back.xlsx', 'out2', ['--config', 'iv.json']);
+      expect(readText(p('out2', 'IV.dmn'))).toBe(xml1);
+    });
+
+    it('IMPORT-131 a FEEL input expression round-trips', async () => {
+      const { xml1, xml2, back } = await roundTrip({
+        sheets: {
+          'Fees DMN': feesSheet({
+            edit: (cols) => {
+              cols[C7.amount] = { ...cols[C7.amount], name: 'amount * 1.2', type: 'double' };
+            },
+          }),
+        },
+      });
+      expect(xml1).toContain('<input id="amount_1_2" label="Amount">');
+      expect(xml2).toBe(xml1);
+      const v = sheetView(onlySheet(back).rows);
+      expect(v.row(1, v.inputs)).toContain('amount * 1.2');
     });
   });
 });

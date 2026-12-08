@@ -85,6 +85,8 @@ export async function buildDmn(model, cfg) {
     moddle.create('dmn:InputClause', {
       id: ids.inputs[k],
       ...(i.label ? { label: i.label } : {}),
+      // Camunda 7 extension; Camunda 8 has no input variable (entries use `?`).
+      ...(!isC8 && i.inputVariable ? { inputVariable: i.inputVariable } : {}),
       inputExpression: moddle.create('dmn:LiteralExpression', {
         id: `${ids.inputs[k]}_expression`,
         ...typeRefAttr(i.typeRef, cfg),
@@ -140,6 +142,7 @@ export async function buildDmn(model, cfg) {
   const decision = moddle.create('dmn:Decision', {
     id: decId,
     name: d.name,
+    ...(d.description ? { description: d.description } : {}),
     // Camunda 7 extension attributes; omitted for Camunda 8 (unsupported there).
     ...(!isC8 && cfg.camunda.historyTimeToLive
       ? { historyTimeToLive: String(cfg.camunda.historyTimeToLive) }

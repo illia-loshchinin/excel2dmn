@@ -6,6 +6,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Decision description: a `description` marker column (value in the name row) becomes the decision's `<description>` — Camunda Modeler's "Documentation" — on Camunda 7 and Camunda 8; `import` brings it back into Excel. Rule annotations are unchanged.
+- `camunda:inputVariable` (Camunda 7): an optional header row, enabled with `header.inputVariableOffset` (e.g. `4` with `rules.startOffset: 5`), sets the input variable per input column. For Camunda 8 the attribute is not emitted (with a warning), and an entry that refers to it is an error. `import` adds the row automatically and prints the layout to convert back with.
+- README: a "Supported DMN features" matrix for Camunda 7 and Camunda 8, and the list of what is out of scope.
+
 ### Fixed
 
 - An input's technical name may be any FEEL expression (`amount * 1.2`, `date(orderDate)`), and it is now FEEL syntax-checked, with the error reported at its cell. Before, it was not checked, and a valid expression became the clause `id` verbatim, which is not a valid XML id: Camunda 7 and Camunda 8 both refused to parse the file. Clause ids are now derived separately (`amount_1_2`); plain names such as `region` or `customer.age` keep their ids, so existing output is unchanged.

@@ -23,6 +23,7 @@
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
+          "description": { "type": "string" },
           "hitPolicy": {
             "type": "string",
             "enum": ["UNIQUE", "FIRST", "PRIORITY", "ANY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"]
@@ -38,6 +39,7 @@
               "required": ["expression", "typeRef"],
               "properties": {
                 "expression": { "type": "string" },
+                "inputVariable": { "type": "string" },
                 "typeRef": { "type": "string" },
                 "label": { "type": "string" },
                 "allowedValues": { "type": ["string", "null"] }

@@ -182,7 +182,8 @@ function stripInternal(model) {
 
 /**
  * Reverse: read a .dmn file and write the equivalent .xlsx template.
- * `layoutUpgraded` is true when the template uses the 5-row allowed-values header
+ * `layoutUpgraded` is true when the template adds the allowed-values and/or input-variable
+ * header rows (the returned `config` holds the layout to convert it back with)
  * although the config has none (it must be converted back with that layout).
  * @returns {Promise<{path:string, models:Array, config:object, platform:string, layoutUpgraded:boolean}>}
  */
@@ -211,13 +212,23 @@ export async function importDmn(dmnPath, options = {}) {
   const hasAllowed = models.some((mo) =>
     [...mo.decisions[0].inputs, ...mo.decisions[0].outputs].some((c) => c.allowedValues),
   );
-  const layoutUpgraded = hasAllowed && cfg.header.allowedValuesOffset == null;
-  const writeCfg = layoutUpgraded
-    ? deepMerge(cfg, {
-        header: { allowedValuesOffset: 3, labelOffset: 4 },
-        rules: { startOffset: 5 },
-      })
-    : cfg;
+  let writeCfg = cfg;
+  if (hasAllowed && cfg.header.allowedValuesOffset == null)
+    writeCfg = deepMerge(writeCfg, {
+      header: { allowedValuesOffset: 3, labelOffset: 4 },
+      rules: { startOffset: Math.max(writeCfg.rules.startOffset, 5) },
+    });
+  // Likewise for camunda:inputVariable: add its own row below the last header row.
+  const hasInputVariable = models.some((mo) => mo.decisions[0].inputs.some((i) => i.inputVariable));
+  if (hasInputVariable && cfg.header.inputVariableOffset == null) {
+    const H = writeCfg.header;
+    const row = Math.max(H.nameOffset, H.typeOffset, H.labelOffset, H.allowedValuesOffset ?? 0) + 1;
+    writeCfg = deepMerge(writeCfg, {
+      header: { inputVariableOffset: row },
+      rules: { startOffset: Math.max(writeCfg.rules.startOffset, row + 1) },
+    });
+  }
+  const layoutUpgraded = writeCfg !== cfg;
   // A source without a .dmn extension gets ".xlsx" appended, so it is never overwritten.
   const out =
     options.out ||

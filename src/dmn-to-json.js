@@ -32,6 +32,7 @@ export async function dmnToModels(xml, cfg) {
       return {
         label: inp.label || undefined,
         expression: text(expr) || inp.id,
+        ...(inp.inputVariable ? { inputVariable: String(inp.inputVariable) } : {}),
         typeRef: !expr.typeRef || isAnyType(expr.typeRef, cfg) ? anyKw : expr.typeRef,
         allowedValues: inp.inputValues ? text(inp.inputValues) || null : null,
       };
@@ -69,6 +70,7 @@ export async function dmnToModels(xml, cfg) {
         {
           id,
           name,
+          ...(dec.description ? { description: String(dec.description) } : {}),
           hitPolicy: (table.hitPolicy || 'UNIQUE').toUpperCase(),
           aggregation: table.aggregation || null,
           inputs,

@@ -1441,3 +1441,95 @@ allowed 4, label 5, rules from row 6.
 - **When** `loadConfig({ cwd: emptyTmp })`.
 - **Then** `platform === 'camunda7'`, `camunda.historyTimeToLive === 'P180D'`, `camunda.versionTag === null`, `types.nonCamundaTypeAction === 'error'`, `header.allowedValuesOffset === null`, and `rules.idTemplate === 'rule_<n>'`.
 - **Source** spec §7.1 defaults, `excel2dmn.config.example.json`.
+
+---
+
+## 18. FEEL expressions, decision description and input variables
+
+Layout **W-FEEL**: sheet `Base DMN`, A `id`=`FEEL`, B input `person.age` (integer), C input
+`amount * 1.2` (double), D input `name` (string), E input `flag` (boolean), F output `res`
+(string); rules on rows 5–7:
+
+| row | B       | C       | D                     | E          | F                  |
+| --- | ------- | ------- | --------------------- | ---------- | ------------------ |
+| 5   | `> 18`  | `< 100` | `starts with(?, "A")` | `? = true` | `"adult-" + name`  |
+| 6   | `<= 18` | `-`     | `-`                   | `-`        | `upper case(name)` |
+| 7   | `-`     | `-`     | `-`                   | `-`        | `"none"`           |
+
+### CAMUNDA7-205: A FEEL input expression is emitted verbatim with a valid clause id
+
+- **Given** W-FEEL.
+- **When** C0.
+- **Then** exit `0`; `<text>person.age</text>` with `<input id="person.age">`, and
+  `<text>amount * 1.2</text>` with `<input id="amount_1_2">`,
+  `<inputExpression id="amount_1_2_expression">` and entry ids `amount_1_2_<n>`; every `id`
+  attribute is an XML NCName; the file re-parses with 0 warnings.
+- **Source** spec §3.2 (`input` row _M+1_ is any FEEL expression), §6.4 (clause ids).
+
+### CAMUNDA7-206: An input expression with a FEEL syntax error is reported at its name cell
+
+- **Given** W0 with B2 = `amount * * 1`.
+- **When** C0.
+- **Then** exit `1`; stderr has `Base DMN!B2`, `input expression` and `invalid FEEL syntax`; no `.dmn`.
+- **Source** spec §3.2, §3b.
+
+### CAMUNDA7-207: FEEL expressions in string and boolean input cells are accepted
+
+- **Given** W-FEEL.
+- **When** C0.
+- **Then** exit `0`; the entries `starts with(?, "A")` and `? = true` are emitted verbatim.
+- **Source** spec §3b "Literals vs. expressions".
+
+### CAMUNDA7-208: FEEL expressions in string output cells are accepted; a bare word is not
+
+- **Given** W-FEEL; then W-FEEL with F7 = `NONE`.
+- **When** C0 each.
+- **Then** first: exit `0` with `"adult-" + name` and `upper case(name)` verbatim; second: exit `1`
+  at `Base DMN!F7` with "quoted string".
+- **Source** spec §3b OUTPUT entries.
+
+### CAMUNDA7-209: `allowExpressions: false` rejects FEEL expressions in that type's cells
+
+- **Given** W-FEEL, with config `{ "types": { "string": { "allowExpressions": false } } }`.
+- **When** C0.
+- **Then** exit `1`; stderr has `Base DMN!D5` and `allowExpressions`.
+- **Source** spec §3b, §7.1 `types.<t>.allowExpressions`.
+
+### CAMUNDA7-210: `autoQuote` wraps a raw word but never a FEEL expression
+
+- **Given** W-FEEL with F7 = `NONE`, with config `{ "outputEntries": { "autoQuote": true } }`.
+- **When** C0.
+- **Then** exit `0`; row 7 output is `"NONE"`; row 6 output stays `upper case(name)`.
+- **Source** spec §3b OUTPUT entries, §7.1 `outputEntries.autoQuote`.
+
+### CAMUNDA7-211: A `description` column becomes the decision's `<description>`
+
+- **Given** W0 plus column D `description` with D2 = `Fee rules — approved 2026` (two lines).
+- **When** C0.
+- **Then** exit `0`; `<decision id="BASE">` has a `<description>` child with that text verbatim
+  (newline kept); rules are unchanged (no rule `<description>`).
+- **Source** spec §3.2 `description` marker.
+
+### CAMUNDA7-212: More than one `description` column is an error
+
+- **Given** W0 plus columns D and E both marked `description`.
+- **When** C0.
+- **Then** exit `1`; stderr has `Base DMN!E1` and `more than one description column`.
+- **Source** spec §3.2.
+
+### CAMUNDA7-213: The input-variable row emits `camunda:inputVariable`
+
+- **Given** W0 with the input-variable row (row 5; rules from row 6) holding `amt` under B,
+  with config `{ "header": { "inputVariableOffset": 4 }, "rules": { "startOffset": 5 } }`;
+  a second input C `region` (string) whose input-variable cell is empty.
+- **When** C0.
+- **Then** exit `0`; `<input id="amount" … camunda:inputVariable="amt">`; the `region` input has
+  no `camunda:inputVariable`.
+- **Source** spec §3.2 `header.inputVariableOffset`, §6.5.
+
+### CAMUNDA7-214: An input variable that is not a FEEL name is rejected
+
+- **Given** CAMUNDA7-213 with B5 = `amt + 1`.
+- **When** C0.
+- **Then** exit `1`; stderr has `Base DMN!B5` and `not a FEEL name`.
+- **Source** spec §3.2.
