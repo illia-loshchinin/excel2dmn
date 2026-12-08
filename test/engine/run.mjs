@@ -127,9 +127,16 @@ try {
       },
     );
     process.stdout.write(mvn.stdout);
-    // Maven fails on a build problem; a case that disagrees with the engine shows in the output
-    // (the harness exits 1 for that, which the poms accept so Maven prints no stack trace).
-    if (mvn.status !== 0 || /^(?:FAIL|\d+ failure\(s\))/m.test(mvn.stdout)) failed = true;
+    // Maven fails on a build problem. The harness ends with "done N cases, F failure(s)": without
+    // that line (it crashed) or with a different case count, the run did not evaluate what it should.
+    const done = /^done (\d+) cases, (\d+) failure\(s\)$/m.exec(mvn.stdout);
+    const expected = manifest.reduce((n, m) => n + m.cases.length, 0);
+    if (mvn.status !== 0 || !done || Number(done[1]) !== expected || Number(done[2]) > 0) {
+      console.error(
+        done ? `${platform}: ${done[2]} failure(s)` : `${platform}: the harness did not finish`,
+      );
+      failed = true;
+    }
   }
 } finally {
   if (process.env.KEEP_ENGINE_FILES) console.log(`files kept in ${work}`);

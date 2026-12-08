@@ -1,6 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDiagnostics, DIAGNOSTICS_VERSION } from '../src/diagnostics.js';
@@ -155,5 +163,60 @@ describe('convert --diagnostics', () => {
       expect(r.status).toBe(0);
       expect(r.stderr).toMatch(/refusing to overwrite the input workbook/);
       expect(readFileSync(input).equals(before)).toBe(true);
+    }));
+
+  it.each([
+    ['symlink', symlinkSync],
+    ['hard link', linkSync],
+  ])('refuses a diagnostics target that is a %s to the input workbook', (_name, link) =>
+    withDir((dir) => {
+      const input = join(dir, 'rules_DMN.xlsx');
+      writeFileSync(input, readFileSync(fixture('shipping_rates_DMN.xlsx')));
+      const before = readFileSync(input);
+      const target = join(dir, 'diag.json');
+      link(input, target);
+      const r = spawnSync('node', [bin, input, '--out-dir', dir, '--diagnostics', target], {
+        encoding: 'utf8',
+      });
+      expect(r.status).toBe(0);
+      expect(r.stderr).toMatch(/refusing to overwrite the input workbook/);
+      expect(readFileSync(input).equals(before)).toBe(true);
+    }),
+  );
+
+  it('leaves local paths out of error messages (missing input, bad config)', () =>
+    withDir((dir) => {
+      const missing = join(dir, 'private-customer.xlsx');
+      const target = join(dir, 'diag.json');
+      spawnSync('node', [bin, missing, '--diagnostics', target], { encoding: 'utf8', cwd: dir });
+      const text = readFileSync(target, 'utf8');
+      expect(JSON.parse(text).outcome.error).toMatch(/<input>/);
+      expect(text).not.toContain(dir);
+    }));
+
+  it('includes analysis findings and the analysis.failOn failure', () =>
+    withDir((dir) => {
+      const cfg = join(dir, 'cfg.json');
+      writeFileSync(cfg, JSON.stringify({ analysis: { enabled: true, failOn: 'any' } }));
+      const target = join(dir, 'diag.json');
+      const r = spawnSync(
+        'node',
+        [
+          bin,
+          fixture('genuine_overlap.xlsx'),
+          '--out-dir',
+          dir,
+          '--config',
+          cfg,
+          '--diagnostics',
+          target,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(r.status).toBe(1);
+      const d = JSON.parse(readFileSync(target, 'utf8'));
+      expect(d.outcome.analysisFailures).toBeGreaterThan(0);
+      expect(d.sheets[0].analysis.length).toBeGreaterThan(0);
+      expect(d.sheets[0].analysis[0]).toHaveProperty('severity');
     }));
 });

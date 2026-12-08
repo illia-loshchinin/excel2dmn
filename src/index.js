@@ -1,5 +1,5 @@
 // Public API: parseWorkbook, buildDmn, convert. Spec §5–§6.
-import { writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join, basename, extname, relative, isAbsolute, resolve, sep } from 'node:path';
 import { loadConfig, deepMerge } from './config.js';
 import { parseWorkbookSheets } from './excel-to-json.js';
@@ -9,6 +9,7 @@ import { readFileSync as _read } from 'node:fs';
 import { dmnToModels } from './dmn-to-json.js';
 import { modelsToWorkbook } from './json-to-excel.js';
 import { readError } from './errors.js';
+import { sameFile } from './same-file.js';
 
 export { parseWorkbook } from './excel-to-json.js';
 export { buildDmn, reparse } from './json-to-dmn.js';
@@ -32,18 +33,6 @@ function outputPath(model, inputPath, cfg) {
       `output path ${path} for decision '${id}' (sheet "${model.__sheet}") would be written outside the output directory ${dir} — check output.fileNameTemplate and the decision id`,
     );
   return path;
-}
-
-/** Whether two paths name the same file (also through links or a case-insensitive file system). */
-function sameFile(a, b) {
-  if (resolve(a) === resolve(b)) return true;
-  try {
-    const s = statSync(a);
-    const t = statSync(b);
-    return s.dev === t.dev && s.ino === t.ino;
-  } catch {
-    return false;
-  }
 }
 
 /** The .model.json path written next to a DMN path, or null when JSON output is off. */

@@ -1,6 +1,7 @@
 // Command-line interface. Spec §7.
 import { Command, Option } from 'commander';
 import { resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig } from './config.js';
@@ -10,6 +11,7 @@ import { writeTemplate } from './init-template.js';
 import { buildConfig, serializeConfig } from './init-config.js';
 import { formatAnalysis } from './analyze.js';
 import { ConversionError } from './errors.js';
+import { sameFile } from './same-file.js';
 import { sheetMatches } from './excel-to-json.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -33,8 +35,18 @@ function fail(msg) {
 /** Write the opt-in diagnostics bundle; a failure here must never change the conversion's outcome. */
 function writeDiagnostics(target, inputPath, state, opts) {
   try {
-    if (target === inputPath) throw new Error('refusing to overwrite the input workbook');
-    const bundle = buildDiagnostics({ version, options: opts, ...state });
+    // Same file, not just the same string: a symlink or hard link to the workbook would destroy it.
+    if (sameFile(target, inputPath)) throw new Error('refusing to overwrite the input workbook');
+    // Local locations that error messages may quote; the bundle shows labels instead.
+    const paths = [
+      [inputPath, '<input>'],
+      [opts.config && resolve(opts.config), '<config>'],
+      [opts.outDir && resolve(opts.outDir), '<out-dir>'],
+      [opts.out && resolve(opts.out), '<out>'],
+      [process.cwd(), '<cwd>'],
+      [homedir(), '<home>'],
+    ].filter(([p]) => p);
+    const bundle = buildDiagnostics({ version, options: opts, paths, ...state });
     writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
     console.error(`diagnostics written to ${target} — review it before sharing`);
   } catch (err) {
@@ -88,6 +100,7 @@ async function runConvert(input, opts, state) {
   const failing = results
     .flatMap((r) => r.analysis?.findings ?? [])
     .filter((f) => (failOn === 'any' ? f.severity !== 'info' : f.severity === failOn));
+  state.analysisFailures = failOn !== 'none' ? failing.length : 0;
   if (failOn !== 'none' && failing.length) {
     console.error(`✗ analysis: ${failing.length} finding(s) at analysis.failOn "${failOn}"`);
     process.exitCode = 1;
