@@ -249,6 +249,7 @@ const xml = await buildDmn(model, cfg);
 ```bash
 npm install
 npm test          # vitest (golden-file, multi-sheet, validation, analysis, init)
+npm run test:coverage   # same, plus the coverage thresholds CI enforces
 npm run lint
 npm run convert -- definitions/shipping_rates_DMN.xlsx --out-dir out
 ```
