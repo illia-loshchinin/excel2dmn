@@ -12,40 +12,118 @@ export function analyzeFeel(text, unit /* 'unary' | 'expression' */) {
     if (cursor.type.isError) hasError = true;
     if (/Literal$|^Wildcard$|^VariableName$/.test(cursor.type.name)) kinds.add(cursor.type.name);
   } while (cursor.next());
-  return { kinds, hasError };
+  return { kinds, hasError, tree };
+}
+
+/** Literal node kinds, keyed to the value family they denote. */
+const LITERAL_KIND = {
+  StringLiteral: 'string',
+  NumericLiteral: 'number',
+  BooleanLiteral: 'boolean',
+  null: 'null',
+  DateTimeLiteral: 'temporal',
+};
+/** Punctuation inside a simple unary test (`> 5`, `[1..10]`) that is not an operand. */
+const PUNCTUATION = new Set(['CompareOp', '[', ']', '(', ')', '..']);
+
+function children(node) {
+  const out = [];
+  for (let c = node.firstChild; c; c = c.nextSibling) out.push(c);
+  return out;
+}
+
+/** The operands of a simple unary test: `> 5` → [5]; `[1..x]` → [1, x]. */
+function operands(node) {
+  return children(node).flatMap((c) =>
+    c.name === 'Interval' ? operands(c) : PUNCTUATION.has(c.name) ? [] : [c],
+  );
 }
 
 /**
+ * Classify one test / expression node:
+ * - `{ kind: 'name' }` — a bare variable reference (`EU`, `flag`): usually a missing quote;
+ * - `{ kind: 'literal', literals }` — literals only, directly or as the operands of a
+ *   comparison/interval (`"EU"`, `> 5`, `[1..10]`);
+ * - `{ kind: 'expression' }` — anything else: `?`, function calls, arithmetic, paths,
+ *   comparisons against a variable (`> limit`), `if`/`some`/`for`, ….
+ */
+function classify(node) {
+  if (node.name === 'VariableName') return { kind: 'name' };
+  if (LITERAL_KIND[node.name]) return { kind: 'literal', literals: [LITERAL_KIND[node.name]] };
+  if (node.name === 'SimplePositiveUnaryTest') {
+    const ops = operands(node);
+    if (ops.length && ops.every((o) => LITERAL_KIND[o.name]))
+      return { kind: 'literal', literals: ops.map((o) => LITERAL_KIND[o.name]) };
+  }
+  return { kind: 'expression' };
+}
+
+/** The top-level items of a parsed entry: each test of a unary-test list, or the expression. */
+function topItems(tree, unit) {
+  const root = tree.topNode;
+  if (unit === 'expression') return children(root).slice(0, 1);
+  const tests = children(root).find((c) => c.name === 'PositiveUnaryTests'); // also inside not(…)
+  if (!tests) return children(root).filter((c) => c.name !== 'Wildcard');
+  return children(tests)
+    .filter((c) => c.name === 'PositiveUnaryTest')
+    .map((c) => c.firstChild)
+    .filter(Boolean);
+}
+
+/** Error messages per value family; `name` gets the offending text. */
+const MESSAGES = {
+  string: {
+    name: (t) => `expected a quoted string (add quotes: "${t}")`,
+    literal: () => 'expected a quoted string',
+    expression: () =>
+      'expected a quoted string (FEEL expressions are off: types.string.allowExpressions)',
+  },
+  boolean: {
+    name: () => 'expected true or false',
+    literal: () => 'expected true or false',
+    expression: () => 'expected true or false',
+  },
+  number: {
+    name: (_t, typeRef) => `expected a valid ${typeRef} (bare identifier not allowed)`,
+    literal: (_t, typeRef) => `expected a valid ${typeRef}`,
+    expression: (_t, typeRef) =>
+      `expected a valid ${typeRef} (FEEL expressions are off: types.number.allowExpressions)`,
+  },
+};
+
+/**
  * Validate one entry against a column's typeRef.
+ *
+ * Literals are checked against the column type (`"5"` in a number column is an error);
+ * a bare name is flagged as a likely missing quote for `string`/`boolean` columns;
+ * genuine FEEL expressions (`starts with(?, "A")`, `? = otherVar`, `upper case(name)`, …)
+ * are accepted when the column type's `allowExpressions` is on — their result type is
+ * only known at run time, so they are checked for syntax only.
  * @returns {string|null} an error message, or null when valid.
  */
 export function validateEntry(text, typeRef, unit, cfg) {
   if (text === '' || text === '-') return null; // wildcard / irrelevant
   const syntaxOnly = new Set(cfg.types.syntaxOnly);
   const isAny = isAnyType(typeRef, cfg);
-  const { kinds, hasError } = analyzeFeel(text, unit);
+  const { hasError, tree } = analyzeFeel(text, unit);
   if (hasError) return 'invalid FEEL syntax';
   if (isAny || syntaxOnly.has(typeRef)) return null; // syntax-only types
-  const has = (k) => kinds.has(k);
   const numeric = new Set(cfg.types.numeric || ['number']);
-  if (numeric.has(typeRef)) {
-    if (has('StringLiteral') || has('BooleanLiteral')) return `expected a valid ${typeRef}`;
-    if (has('VariableName') && !cfg.types.number.allowExpressions)
-      return `expected a valid ${typeRef} (bare identifier not allowed)`;
-    return null;
+  const family = numeric.has(typeRef) ? 'number' : typeRef;
+  const msg = MESSAGES[family];
+  if (!msg) return null;
+  const allowExpressions = cfg.types[family]?.allowExpressions !== false;
+  for (const node of topItems(tree, unit)) {
+    const item = classify(node);
+    const itemText = text.slice(node.from, node.to);
+    if (item.kind === 'name') {
+      if (family !== 'number' || !allowExpressions) return msg.name(itemText, typeRef);
+    } else if (item.kind === 'literal') {
+      if (item.literals.some((k) => k !== family && k !== 'null'))
+        return msg.literal(itemText, typeRef);
+    } else if (!allowExpressions) return msg.expression(itemText, typeRef);
   }
-  switch (typeRef) {
-    case 'string':
-      if (has('VariableName')) return `expected a quoted string (add quotes: "${text}")`;
-      if (has('NumericLiteral') || has('BooleanLiteral')) return 'expected a quoted string';
-      return null;
-    case 'boolean':
-      if (has('StringLiteral') || has('NumericLiteral') || has('VariableName'))
-        return 'expected true or false';
-      return null;
-    default:
-      return null;
-  }
+  return null;
 }
 
 /** Memoizing validator keyed by (typeRef, unit, text) — decision tables repeat values heavily. */
@@ -64,4 +142,23 @@ export function createEntryValidator(cfg) {
 export function isStringLiteral(text) {
   const { kinds, hasError } = analyzeFeel(text, 'expression');
   return !hasError && kinds.has('StringLiteral') && !kinds.has('VariableName');
+}
+
+/**
+ * The shape of a `string` output entry, for the requireQuotes / autoQuote rules:
+ * - `'literal'` — a quoted string (or `null`);
+ * - `'raw'` — text a user meant as a plain value but did not quote: a bare word
+ *   (`EXPRESS`), a number/boolean literal (`5`), or text that is not FEEL at all;
+ * - `'expression'` — a FEEL expression (`"A" + suffix`, `upper case(name)`, `if …`).
+ */
+export function stringOutputShape(text) {
+  const { hasError, tree } = analyzeFeel(text, 'expression');
+  if (hasError) return 'raw';
+  const [node] = topItems(tree, 'expression');
+  if (!node) return 'raw';
+  const item = classify(node);
+  if (item.kind === 'name') return 'raw';
+  if (item.kind === 'literal')
+    return item.literals.every((k) => k === 'string' || k === 'null') ? 'literal' : 'raw';
+  return 'expression';
 }

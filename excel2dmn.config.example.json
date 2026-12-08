@@ -102,7 +102,7 @@
       "allowExpressions": true
     },
     "boolean": {
-      "allowExpressions": false
+      "allowExpressions": true
     }
   },
   "validation": {

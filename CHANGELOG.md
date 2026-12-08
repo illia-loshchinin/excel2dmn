@@ -6,6 +6,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An input's technical name may be any FEEL expression (`amount * 1.2`, `date(orderDate)`), and it is now FEEL syntax-checked, with the error reported at its cell. Before, it was not checked, and a valid expression became the clause `id` verbatim, which is not a valid XML id: Camunda 7 and Camunda 8 both refused to parse the file. Clause ids are now derived separately (`amount_1_2`); plain names such as `region` or `customer.age` keep their ids, so existing output is unchanged.
+- FEEL expressions in `string` and `boolean` cells are no longer rejected: inputs such as `starts with(?, "A")`, `matches(?, "^A")`, `string length(?) > 3`, `? = otherVar`, `? = flag`, and outputs such as `"A" + suffix`, `upper case(name)`, `if a then "x" else "y"`, `a > b`. A bare word (`EU`, `flag`) is still reported as a missing quote, and literals are still checked against the column type. `types.string.allowExpressions` and `types.boolean.allowExpressions` now take effect (they were ignored); `types.boolean.allowExpressions` defaults to `true`. `outputEntries.autoQuote` no longer wraps an expression in quotes.
+
 ## [1.0.2] — 2026-12-08
 
 > Version 1.0.1 was prepared but never tagged or published to npm; its changes (below) ship in this release.

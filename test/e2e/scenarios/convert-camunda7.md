@@ -485,7 +485,7 @@ the column's technical name; header errors (Step 2, e.g. `Unknown typeRef 'X' at
 - **Given** the CAMUNDA7-063 layout with D5 = `flag`.
 - **When** C0.
 - **Then** error at `Base DMN!D5`.
-- **Source** spec §3b boolean row (rejects "identifiers"), §7.1 `types.boolean.allowExpressions: false`.
+- **Source** spec §3b boolean row (a bare identifier is rejected even with `types.boolean.allowExpressions: true`, the default — FEEL expression tests such as `? = flag` are allowed).
 
 ### CAMUNDA7-066: Syntax error in an input entry is reported with its coordinate
 

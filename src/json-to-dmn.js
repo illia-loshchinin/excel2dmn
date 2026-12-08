@@ -3,6 +3,7 @@ import { DmnModdle } from 'dmn-moddle';
 import { camundaModdleDescriptor, modelerModdleDescriptor } from './camunda-moddle.js';
 import { isAnyType, C8_UNSUPPORTED_HIT_POLICIES } from './config.js';
 import { ConversionError } from './errors.js';
+import { toNcNameId, dedupe } from './ids.js';
 
 const MODEL_NS = 'https://www.omg.org/spec/DMN/20191111/MODEL/';
 
@@ -34,6 +35,29 @@ function typeRefAttr(typeRef, cfg) {
   return { typeRef };
 }
 
+// XML NCName (the `id` attribute type): a letter or `_`, then letters, digits, `_`, `-`, `.`.
+const NCNAME = /^[\p{L}_][\p{L}\p{N}_.\-]*$/u;
+
+/**
+ * Element ids for the input and output clauses (§6.4). A plain name (`amount`,
+ * `customer.age`) is its own id, so ordinary tables keep their readable, byte-stable ids;
+ * an input FEEL expression (`amount * 1.2`, `date(orderDate)`) or an output name with
+ * spaces is not a valid XML id, so it is sanitized (`amount_1_2`). Clashes get a suffix.
+ */
+function clauseIds(d, cfg) {
+  const seen = new Set();
+  const make = (text, fallback) =>
+    dedupe(
+      NCNAME.test(text) ? text : toNcNameId(text, { upper: false }) || fallback,
+      seen,
+      cfg.identity.collisionSuffix,
+    );
+  return {
+    inputs: d.inputs.map((i, k) => make(String(i.expression ?? ''), `input_${k + 1}`)),
+    outputs: d.outputs.map((o, k) => make(String(o.name ?? ''), `output_${k + 1}`)),
+  };
+}
+
 /** Rewrite the dmn: prefix to the default (unprefixed) MODEL namespace. */
 function toDefaultNamespace(xml) {
   return xml
@@ -56,12 +80,13 @@ export async function buildDmn(model, cfg) {
       },
     ]);
 
-  const input = d.inputs.map((i) =>
+  const ids = clauseIds(d, cfg);
+  const input = d.inputs.map((i, k) =>
     moddle.create('dmn:InputClause', {
-      id: i.expression,
+      id: ids.inputs[k],
       ...(i.label ? { label: i.label } : {}),
       inputExpression: moddle.create('dmn:LiteralExpression', {
-        id: `${i.expression}_expression`,
+        id: `${ids.inputs[k]}_expression`,
         ...typeRefAttr(i.typeRef, cfg),
         text: i.expression,
       }),
@@ -71,9 +96,9 @@ export async function buildDmn(model, cfg) {
     }),
   );
 
-  const output = d.outputs.map((o) =>
+  const output = d.outputs.map((o, k) =>
     moddle.create('dmn:OutputClause', {
-      id: o.name,
+      id: ids.outputs[k],
       name: o.name,
       ...(o.label ? { label: o.label } : {}),
       ...typeRefAttr(o.typeRef, cfg),
@@ -89,13 +114,13 @@ export async function buildDmn(model, cfg) {
       ...(r.description ? { description: r.description } : {}),
       inputEntry: r.inputEntries.map((text, i) =>
         moddle.create('dmn:UnaryTests', {
-          id: `${d.inputs[i].expression}_${r.seq ?? r.row}`,
+          id: `${ids.inputs[i]}_${r.seq ?? r.row}`,
           text,
         }),
       ),
       outputEntry: r.outputEntries.map((text, i) =>
         moddle.create('dmn:LiteralExpression', {
-          id: `${d.outputs[i].name}_${r.seq ?? r.row}`,
+          id: `${ids.outputs[i]}_${r.seq ?? r.row}`,
           text,
         }),
       ),

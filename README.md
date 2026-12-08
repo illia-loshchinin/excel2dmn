@@ -36,7 +36,9 @@ no re-typing, no drift. A 300-row table takes the same command as a 10-row one.
 - One workbook → **one `.dmn` per `DMN` sheet**
 - **Camunda 7** (default) and **Camunda 8** output (`--platform camunda8`); compatible with any
   **DMN 1.3** engine
-- Type-aware **FEEL validation** with precise `Sheet!Cell` error reporting
+- Type-aware **FEEL validation** with precise `Sheet!Cell` error reporting — FEEL expressions
+  in input expressions (`amount * 1.2`, `customer.age`) and in rule cells (`starts with(?, "A")`,
+  `upper case(name)`) are syntax-checked and emitted verbatim
 - **Allowed values**, **hit policies**, **annotations**
 - **Readable, deterministic IDs** — clean diffs and byte-stable output
 - Static **analysis**: overlap, duplicate, shadowed, and gap detection

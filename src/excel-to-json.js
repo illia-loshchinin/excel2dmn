@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { accessSync, constants, statSync } from 'node:fs';
 import { toNcNameId, cellRef, dedupe } from './ids.js';
 import { ProblemCollector, readError } from './errors.js';
-import { createEntryValidator, isStringLiteral, analyzeFeel } from './feel-validate.js';
+import { createEntryValidator, stringOutputShape, analyzeFeel } from './feel-validate.js';
 import { parseDomain, outOfDomain } from './domain.js';
 import { isAnyType, C8_UNSUPPORTED_HIT_POLICIES } from './config.js';
 
@@ -179,6 +179,17 @@ export function parseSheet(ws, cfg) {
     }
   }
 
+  // The technical name of an input is its DMN input expression (§3.2) — any FEEL
+  // expression (`amount`, `customer.age`, `amount * 1.2`, `date(orderDate)`), so it is
+  // syntax-checked here; the result type is only known at run time.
+  if (cfg.validation.feel.mode !== 'off')
+    for (const d of inputs)
+      if (d.name && analyzeFeel(d.name, 'expression').hasError)
+        problems.add(
+          `input expression '${d.name}': invalid FEEL syntax`,
+          cellRef(ws.name, M + cfg.header.nameOffset, d.col),
+        );
+
   const hitPolicy = (
     policyCol && policyCol.name ? policyCol.name : cfg.hitPolicy.default
   ).toUpperCase();
@@ -256,20 +267,22 @@ export function parseSheet(ws, cfg) {
       let text = outputEntries[i];
       if (text === '') return;
       const loc = cellRef(ws.name, r, d.col);
-      // §3b: a string output must be a quoted literal unless requireQuotes is off;
-      // with autoQuote a raw value is wrapped before it is validated and emitted.
-      const unquotedString = d.typeRef === 'string' && !isStringLiteral(text);
-      if (unquotedString && !cfg.outputEntries.requireQuotes) {
+      // §3b: a string output must be a quoted literal (or, with types.string.allowExpressions,
+      // a FEEL expression) unless requireQuotes is off; with autoQuote a raw value — a bare
+      // word, a number, or non-FEEL text — is wrapped before it is validated and emitted.
+      const shape = d.typeRef === 'string' ? stringOutputShape(text) : null;
+      const unquoted =
+        shape === 'raw' || (shape === 'expression' && cfg.types.string?.allowExpressions === false);
+      if (unquoted && !cfg.outputEntries.requireQuotes) {
         if (analyzeFeel(text, 'expression').hasError)
           problems.add(`output '${d.name}': invalid FEEL syntax`, loc);
         return;
       }
-      if (unquotedString && cfg.outputEntries.autoQuote)
-        text = outputEntries[i] = `"${text.replace(/^"|"$/g, '')}"`;
+      const wrap = shape === 'raw' && cfg.outputEntries.autoQuote;
+      if (wrap) text = outputEntries[i] = `"${text.replace(/^"|"$/g, '')}"`;
       const err = check(text, d.typeRef, 'expression');
       if (err) problems.add(`output '${d.name}': ${err}`, loc);
-      else if (d.typeRef === 'string' && !isStringLiteral(text))
-        problems.add(`output '${d.name}' must be a quoted string`, loc);
+      else if (unquoted && !wrap) problems.add(`output '${d.name}' must be a quoted string`, loc);
       else checkDomain(d, 'output', text, 'expression', r);
     });
 

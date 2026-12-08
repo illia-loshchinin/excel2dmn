@@ -75,7 +75,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     syntaxOnly: ['date', 'time', 'dateTime', 'dayTimeDuration', 'yearMonthDuration'],
     number: { allowExpressions: true },
     string: { allowExpressions: true },
-    boolean: { allowExpressions: false },
+    boolean: { allowExpressions: true },
   },
   validation: { feel: { mode: 'all-inputs', failFast: false }, enforceAllowedValues: false },
   outputEntries: { requireQuotes: true, autoQuote: false },
