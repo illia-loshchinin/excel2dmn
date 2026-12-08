@@ -251,6 +251,7 @@ npm install
 npm test          # vitest (golden-file, multi-sheet, validation, analysis, init)
 npm run test:coverage   # same, plus the coverage thresholds CI enforces
 npm run lint
+npm run test:engine   # evaluate the output with the real Camunda 7 and 8 engines (needs Java + Maven)
 npm run convert -- definitions/shipping_rates_DMN.xlsx --out-dir out
 ```
 

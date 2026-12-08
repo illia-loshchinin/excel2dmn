@@ -19,6 +19,9 @@ npm run test:coverage   # what CI runs: also enforces the coverage thresholds
   deterministic, so a legitimate change is a reviewable diff.
 - Coverage thresholds live in `vitest.config.js` and are a ratchet: CI fails if coverage drops below them.
   Raise them when coverage rises; do not lower them to get a change through.
+- `npm run test:engine` converts decision tables and has the real Camunda 7 and 8 engines evaluate
+  them (Java 21 + Maven; see `test/engine/README.md`). Add a case there when a change affects what
+  the emitted DMN _decides_, not only how it looks.
 - Run `npm run format` (Prettier) and `npm run lint` (ESLint) before opening a PR.
 - Verify any dmn-moddle structural change by re-parsing the output with zero warnings.
 
