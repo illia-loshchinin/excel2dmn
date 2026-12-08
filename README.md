@@ -59,6 +59,8 @@ npx excel2dmn rules.xlsx
 
 ## Quickstart
 
+On Windows, macOS or Linux without host Node.js, see the [Docker Sandbox guide](./docs/DOCKER-SANDBOX.md).
+
 ```bash
 # 1. Scaffold a template, open it in Excel and fill in your rules
 excel2dmn init --name "Shipping Rate" -o shipping_DMN.xlsx
@@ -85,6 +87,56 @@ full FEEL type set (`number`, `time`, `dateTime`, durations), and rejects `PRIOR
 is standard DMN 1.3; the platform metadata above is additive and ignored by other engines. For
 maximum portability, use `number` or untyped columns instead of the Camunda 7 numeric types
 (`integer`, `long`, `double`).
+
+---
+
+## Docker Sandbox
+
+### 1. Build the image locally
+
+With Docker and Compose available, clone `main` for the latest development version
+(not necessarily released):
+
+```bash
+git clone --branch main https://github.com/illia-loshchinin/excel2dmn.git
+cd excel2dmn
+```
+
+**Optional: stable release.** Before building, switch to a published tag that includes
+Docker Sandbox. Replace `RELEASE_TAG` with that tag. Skip this step to stay on `main`:
+
+```bash
+git switch --detach RELEASE_TAG
+```
+
+Then run the setup wizard (use Git Bash on Windows):
+
+```bash
+bash ./excel2dmn-sandbox.sh init
+```
+
+Press Enter to build the local image and Enter again to keep the default converter config.
+Init runs Docker build, names the image `excel2dmn-sandbox:local`, prepares `input/` and
+`output/`, and pins the image ID in `.env`. You do not need to edit `compose.yaml` or
+`sandbox.config.json`. The first build usually downloads the base image and npm dependencies;
+nothing is published. For automation, use `bash ./excel2dmn-sandbox.sh init --build`.
+
+### 2. Run the converter
+
+Put `Rules.xlsx` in `input/`, then run:
+
+```sh
+docker compose run --rm convert "Rules.xlsx"
+docker compose run --rm convert "Rules.xlsx" --out-dir "reports"
+docker compose run --rm convert --input-dir "monthly" --out-dir "reports"
+```
+
+Results go to `output/Rules.dmn/run.*` by default, or `output/reports/run.*` in the second
+example. Batch mode processes all `.xlsx` files directly inside `input/monthly/`.
+The container runs offline, with the input and config mounted read-only. See the
+[Docker guide](./docs/DOCKER-SANDBOX.md) for Linux UID/GID settings, optional registry or TAR
+installation, and arbitrary host paths. For import, templates, configuration, or any npm CLI
+flag, use [`docker compose run --rm cli`](./docs/DOCKER-SANDBOX.md#full-cli-same-commands-as-npm).
 
 ---
 
