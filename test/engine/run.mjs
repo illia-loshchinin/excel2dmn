@@ -129,7 +129,7 @@ try {
     process.stdout.write(mvn.stdout);
     // Maven fails on a build problem; a case that disagrees with the engine shows in the output
     // (the harness exits 1 for that, which the poms accept so Maven prints no stack trace).
-    if (mvn.status !== 0 || /^FAIL|failure\(s\)/m.test(mvn.stdout)) failed = true;
+    if (mvn.status !== 0 || /^(?:FAIL|\d+ failure\(s\))/m.test(mvn.stdout)) failed = true;
   }
 } finally {
   if (process.env.KEEP_ENGINE_FILES) console.log(`files kept in ${work}`);
