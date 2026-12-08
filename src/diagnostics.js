@@ -17,10 +17,21 @@ function redactConfig(config) {
   return diff;
 }
 
-const problemList = (error) =>
+/** Replace known local paths (longest first, so a file inside a directory is labelled as the file). */
+function redactPaths(text, paths) {
+  let out = String(text);
+  for (const [path, label] of [...paths].sort((a, b) => b[0].length - a[0].length))
+    if (path) out = out.split(path).join(label);
+  return out;
+}
+
+const problemList = (error, paths) =>
   Array.isArray(error?.problems)
-    ? error.problems.map(({ message, location }) => ({ message, ...(location && { location }) }))
-    : [{ message: error?.message ?? String(error) }];
+    ? error.problems.map(({ message, location }) => ({
+        message: redactPaths(message, paths),
+        ...(location && { location }),
+      }))
+    : [{ message: redactPaths(error?.message ?? String(error), paths) }];
 
 function describeModel(model) {
   const decision = model?.decisions?.[0];
@@ -41,6 +52,8 @@ function describeModel(model) {
  * @param {Array} [p.results] convert() results
  * @param {Array} [p.problems] convert() problems ({sheet, error})
  * @param {Error} [p.error] an error thrown before or instead of a conversion outcome
+ * @param {Array<[string, string]>} [p.paths] local paths to replace with a label in messages
+ * @param {number} [p.analysisFailures] analysis findings at analysis.failOn (the run exits 1 for them)
  * @param {{node:string, platform:string, arch:string}} [p.runtime]
  */
 export function buildDiagnostics({
@@ -50,6 +63,8 @@ export function buildDiagnostics({
   results = [],
   problems = [],
   error,
+  paths = [],
+  analysisFailures = 0,
   runtime = { node: process.versions.node, platform: process.platform, arch: process.arch },
 }) {
   // commander defaults `pretty` to true; only its negation is a choice the user made.
@@ -71,7 +86,8 @@ export function buildDiagnostics({
     outcome: {
       converted: results.length,
       failed: problems.length,
-      ...(error && { error: error.message }),
+      ...(analysisFailures > 0 && { analysisFailures }),
+      ...(error && { error: redactPaths(error.message, paths) }),
     },
     sheets: [
       ...results.map((r) => ({
@@ -83,11 +99,18 @@ export function buildDiagnostics({
           message,
           ...(location && { location }),
         })),
+        ...(r.analysis?.findings?.length && {
+          analysis: r.analysis.findings.map(({ check, severity, message }) => ({
+            check,
+            severity,
+            message,
+          })),
+        }),
       })),
       ...problems.map((p) => ({
         sheet: p.sheet,
         status: 'failed',
-        problems: problemList(p.error),
+        problems: problemList(p.error, paths),
       })),
     ],
   };

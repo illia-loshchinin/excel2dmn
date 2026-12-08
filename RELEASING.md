@@ -106,7 +106,9 @@ version and stopping new installs of the bad one. `excel2dmn` is stateless and i
 format is versioned (`configVersion`), so older releases keep working with existing files.
 
 1. **Point `latest` at the previous release** (needs publish rights; run from a logged-in
-   shell, or re-run the Release workflow on the old tag only if provenance is needed):
+   shell). This step is required: until it runs, new installs still get the bad version.
+   Re-running the Release workflow does not do it — a manual run builds and attests but never
+   publishes or moves a dist-tag.
 
    ```bash
    npm dist-tag add excel2dmn@<previous-version> latest
