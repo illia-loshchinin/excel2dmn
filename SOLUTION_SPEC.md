@@ -162,6 +162,45 @@ Why it matters:
 
 Validation (§3b): the list entries must match the column `typeRef` (strings quoted, numbers numeric, …). Optionally (config `validation.enforceAllowedValues`), each **rule entry** is checked to fall within the declared domain, reported with a cell coordinate.
 
+### 3.7 Literal expressions and linked decisions (DRD)
+
+**Literal-expression sheet.** A sheet whose marker row has an `expression` column (config
+`markers.expression`) holds a literal-expression decision instead of a table: the name row is the
+result variable (a FEEL name), the type row its `typeRef` (same rules as a column type, §3b) and
+the first rule row (_M+startOffset_) the FEEL text, validated as a FEEL expression. `ID`, `name`
+and `description` columns work as for a table; `policy`, `input`, `output` and `Annotations`
+columns are an error on such a sheet, as is a second `expression` column. It becomes
+`<decision><variable name typeRef/><literalExpression><text>…</text></literalExpression></decision>`.
+
+**Linking (config `drd.autoLink`, default `true`).** Every FEEL name used in an input expression
+or a literal expression is looked up among the other converted sheets' results — a table's output
+names and decision id, a literal's variable. A match adds an `<informationRequirement>` with
+`<requiredDecision href="#ID"/>`. Linked sheets go into **one `.dmn`** named after the decision
+that nobody requires (the first such sheet), with each decision's shape laid out by requirement
+level and a `DMNEdge` per requirement; when several decisions share a file, their clause and rule
+ids are prefixed with the decision id to stay unique. Sheets that are not linked stay one `.dmn`
+each, unchanged. `--out` is an error when the workbook yields more than one file.
+
+**Names are not rewritten.** The engines expose a required decision's result differently (verified
+on Camunda 7.22 and dmn-scala 1.10, which Camunda 8 runs):
+
+| Required decision                | Camunda 7  | Camunda 8        |
+| -------------------------------- | ---------- | ---------------- |
+| table, one output `o`            | `o`        | decision id `ID` |
+| table, outputs `o1`, `o2`        | `o1`, `o2` | `ID.o1`, `ID.o2` |
+| literal expression, variable `v` | `v`        | `v`              |
+
+A reference the target platform does not resolve is an error naming what to write. The portable
+convention is a single-output table whose output name equals its decision id. Also errors: a
+name that is the result of more than one decision, and a requirement cycle. A failing link fails
+every sheet of that DRD.
+
+**Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the
+requirements implicitly: it warns when a requirement of the source cannot be derived again from
+the names (or a new one would be), when re-conversion would reject a reference, and for each DRG
+element it leaves out (input data, BKMs, knowledge sources, decision services, other decision
+logic).
+
 ---
 
 ## 4. Intermediate JSON model
@@ -390,7 +429,7 @@ For each decision (all ids follow the **readable, deterministic scheme** in §6.
 
 ### 6.2 DRD + DMNDI (layout)
 
-Because the user wants a laid-out DRD (one decision per DMN sheet):
+Because the user wants a laid-out DRD (one decision per DMN sheet; linked sheets share one DRD, §3.7 — then one shape per decision, laid out by requirement level, and one `dmndi:DMNEdge` per requirement):
 
 - Create `dmndi:DMNDI` → one `dmndi:DMNDiagram { id }` → one `dmndi:DMNShape { id, dmnElementRef: <decisionId>, isCollapsed: false }` with `dc:Bounds { x, y, width: 180, height: 80 }`.
 - Position: a single fixed placement is fine (`x:160, y:100`; the target file uses `x:-230, y:0` — any coordinates render, the modeler lets the user move it).
@@ -596,8 +635,14 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     "policy": "policy",
     "annotations": "annotations", // 0+ columns → rule <description> (free text)
     "description": "description", // 0..1 column → decision <description> (value at M+1)
+    "expression": "expression", // 0..1 column → literal-expression decision (§3.7)
     "annotationSeparator": " | ", // join value when multiple Annotations columns
     "caseInsensitive": true, // match marker cells ignoring case/whitespace
+  },
+
+  // --- linked decisions (§3.7) ---
+  "drd": {
+    "autoLink": true, // link sheets whose expressions use another sheet's result into one DRD file
   },
 
   // --- rule detection (no anchor column; driven by input/output data) ---

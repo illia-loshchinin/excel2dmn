@@ -51,10 +51,11 @@ function findMarkerRow(ws, cfg) {
   const nm = markerNormalizer(cfg);
   const inputKw = nm(cfg.markers.input);
   const outputKw = nm(cfg.markers.output);
+  const expressionKw = nm(cfg.markers.expression ?? 'expression');
   for (let r = 1; r <= cfg.header.scanRows; r++) {
     for (let c = 1; c <= ws.columnCount; c++) {
       const t = nm(cellText(ws, r, c));
-      if (t === inputKw || t === outputKw) return r;
+      if (t === inputKw || t === outputKw || t === expressionKw) return r;
     }
   }
   return 0;
@@ -74,6 +75,7 @@ export function parseSheet(ws, cfg) {
     policy: nm(m.policy),
     annotations: nm(m.annotations),
     description: nm(m.description ?? 'description'),
+    expression: nm(m.expression ?? 'expression'),
   };
 
   const M = findMarkerRow(ws, cfg);
@@ -89,6 +91,7 @@ export function parseSheet(ws, cfg) {
   let nameCol = null;
   let policyCol = null;
   let descriptionCol = null;
+  const expressionCols = [];
 
   const avOffset = cfg.header.allowedValuesOffset;
   const ivOffset = cfg.header.inputVariableOffset ?? null;
@@ -127,6 +130,9 @@ export function parseSheet(ws, cfg) {
       case kw.output:
         outputs.push(desc);
         break;
+      case kw.expression:
+        expressionCols.push(desc);
+        break;
       case kw.annotations:
         annotationCols.push(desc);
         break;
@@ -141,6 +147,25 @@ export function parseSheet(ws, cfg) {
       `${m.id} column has no value`,
       cellRef(ws.name, M + cfg.header.nameOffset, idCol.col),
     );
+  const decisionIdOf = () =>
+    cfg.identity.sanitizeId
+      ? toNcNameId(idCol.name, { upper: cfg.identity.idCase === 'upper' })
+      : idCol.name;
+  if (expressionCols.length)
+    return parseLiteralSheet(ws, cfg, {
+      M,
+      m,
+      problems,
+      warnings,
+      check,
+      expressionCols,
+      tableCols: [...inputs, ...outputs, ...annotationCols, ...(policyCol ? [policyCol] : [])],
+      idCol,
+      nameCol,
+      descriptionCol,
+      decisionIdOf,
+    });
+
   if (outputs.length === 0) problems.add('no output column found (DMN requires ≥1 output)');
   // DMN allows a table without inputs (every rule always matches) — legal but rarely intended.
   if (inputs.length === 0)
@@ -351,43 +376,123 @@ export function parseSheet(ws, cfg) {
 
   problems.throwIfAny(`Cannot convert sheet "${ws.name}":`);
 
-  const decisionId = cfg.identity.sanitizeId
-    ? toNcNameId(idCol.name, { upper: cfg.identity.idCase === 'upper' })
-    : idCol.name;
+  const decisionId = decisionIdOf();
   const decisionName = nameCol && nameCol.name ? nameCol.name : idCol.name;
   const decisionDescription = descriptionCol && descriptionCol.name ? descriptionCol.name : null;
 
-  return {
-    definitions: {
-      id: `definitions_${decisionId}`,
-      name: decisionName,
-      namespace: cfg.output.namespace,
-    },
-    decisions: [
-      {
-        id: decisionId,
+  return withLocations(
+    {
+      definitions: {
+        id: `definitions_${decisionId}`,
         name: decisionName,
-        ...(decisionDescription ? { description: decisionDescription } : {}),
-        hitPolicy,
-        aggregation,
-        inputs: inputs.map((d) => ({
-          label: d.label || undefined,
-          expression: d.name,
-          ...(d.inputVariable ? { inputVariable: d.inputVariable } : {}),
-          typeRef: d.typeRef,
-          allowedValues: d.allowedValues,
-        })),
-        outputs: outputs.map((d) => ({
-          name: d.name,
-          label: d.label || undefined,
-          typeRef: d.typeRef,
-          allowedValues: d.allowedValues,
-        })),
-        rules,
+        namespace: cfg.output.namespace,
       },
-    ],
-    __warnings: warnings,
-  };
+      decisions: [
+        {
+          id: decisionId,
+          name: decisionName,
+          ...(decisionDescription ? { description: decisionDescription } : {}),
+          hitPolicy,
+          aggregation,
+          inputs: inputs.map((d) => ({
+            label: d.label || undefined,
+            expression: d.name,
+            ...(d.inputVariable ? { inputVariable: d.inputVariable } : {}),
+            typeRef: d.typeRef,
+            allowedValues: d.allowedValues,
+          })),
+          outputs: outputs.map((d) => ({
+            name: d.name,
+            label: d.label || undefined,
+            typeRef: d.typeRef,
+            allowedValues: d.allowedValues,
+          })),
+          rules,
+        },
+      ],
+      __warnings: warnings,
+    },
+    { inputs: inputs.map((d) => cellRef(ws.name, M + cfg.header.nameOffset, d.col)) },
+  );
+}
+
+/**
+ * Attach where each referring expression sits (for DRD link errors, §3.7) as a non-enumerable
+ * property, so it never shows up in the model JSON or in model comparisons.
+ */
+function withLocations(model, locations) {
+  Object.defineProperty(model, '__locations', { value: locations, enumerable: false });
+  return model;
+}
+
+/**
+ * A literal-expression decision sheet (§3.7): `ID` / `name` / `description` columns plus one
+ * `expression` column — variable name on the name row, typeRef on the type row, and the FEEL
+ * expression on the first rule row. It cannot be mixed with decision-table columns.
+ */
+function parseLiteralSheet(ws, cfg, ctx) {
+  const { M, m, problems, warnings, check, expressionCols, tableCols, idCol, nameCol } = ctx;
+  const col = expressionCols[0];
+  for (const extra of expressionCols.slice(1))
+    problems.add(
+      `more than one ${m.expression ?? 'expression'} column`,
+      cellRef(ws.name, M, extra.col),
+    );
+  for (const t of tableCols)
+    problems.add(
+      `a sheet holds either a decision table (${m.input}/${m.output}) or one ${m.expression ?? 'expression'} — not both`,
+      cellRef(ws.name, M, t.col),
+    );
+  const nameLoc = cellRef(ws.name, M + cfg.header.nameOffset, col.col);
+  const typeLoc = cellRef(ws.name, M + cfg.header.typeOffset, col.col);
+  const textRow = M + cfg.rules.startOffset;
+  const textLoc = cellRef(ws.name, textRow, col.col);
+  const text = cellText(ws, textRow, col.col);
+  if (!col.name) problems.add('missing variable name for the expression', nameLoc);
+  else if (!isFeelName(col.name))
+    problems.add(`variable name '${col.name}' is not a FEEL name`, nameLoc);
+  if (!col.typeRef) problems.add(`missing typeRef for expression '${col.name}'`, typeLoc);
+  else if (!cfg.types.allowed.includes(col.typeRef) && !isAnyType(col.typeRef, cfg))
+    problems.add(`unknown typeRef '${col.typeRef}'`, typeLoc);
+  else if (
+    cfg.platform !== 'camunda8' &&
+    cfg.types.nonCamundaTypeAction !== 'off' &&
+    !isAnyType(col.typeRef, cfg) &&
+    !cfg.types.camundaTypes.includes(col.typeRef)
+  ) {
+    const msg = `typeRef '${col.typeRef}' is valid DMN/FEEL but not a Camunda type`;
+    if (cfg.types.nonCamundaTypeAction === 'error') problems.add(msg, typeLoc);
+    else warnings.push({ message: msg, location: typeLoc });
+  }
+  if (!text) problems.add(`expression '${col.name}' has no FEEL text (row ${textRow})`, textLoc);
+  else if (col.typeRef) {
+    const err = check(text, col.typeRef, 'expression');
+    if (err) problems.add(`expression '${col.name}': ${err}`, textLoc);
+  }
+  problems.throwIfAny(`Cannot convert sheet "${ws.name}":`);
+
+  const decisionId = ctx.decisionIdOf();
+  const decisionName = nameCol && nameCol.name ? nameCol.name : idCol.name;
+  const description = ctx.descriptionCol?.name || null;
+  return withLocations(
+    {
+      definitions: {
+        id: `definitions_${decisionId}`,
+        name: decisionName,
+        namespace: cfg.output.namespace,
+      },
+      decisions: [
+        {
+          id: decisionId,
+          name: decisionName,
+          ...(description ? { description } : {}),
+          literalExpression: { variable: col.name, typeRef: col.typeRef, text },
+        },
+      ],
+      __warnings: warnings,
+    },
+    { literal: textLoc },
+  );
 }
 
 /**

@@ -115,7 +115,10 @@ export function shellQuote(s) {
 
 /** What made `import` add header rows: allowed values and/or camunda:inputVariable. */
 function layoutNotes(models) {
-  const cols = models.flatMap((m) => [...m.decisions[0].inputs, ...m.decisions[0].outputs]);
+  const cols = models.flatMap((m) => [
+    ...(m.decisions[0].inputs ?? []),
+    ...(m.decisions[0].outputs ?? []),
+  ]);
   return [
     ...(cols.some((c) => c.allowedValues) ? ['allowed values'] : []),
     ...(cols.some((c) => c.inputVariable) ? ['camunda:inputVariable'] : []),
@@ -141,12 +144,14 @@ async function importAction(input, opts) {
     models,
     platform,
     layoutUpgraded,
+    warnings,
     config: layout,
   } = await importDmn(resolve(input), {
     config: cfg,
     out,
   });
   console.log(`✓ imported ${models.length} decision(s) → ${path}`);
+  for (const w of warnings || []) console.error(`⚠ ${w}`);
   if (layoutUpgraded)
     console.log(
       `  ℹ the DMN has ${layoutNotes(models).join(' and ')}, so the template adds header rows for them; to convert it back, set ${layoutConfig(layout)} in your config`,

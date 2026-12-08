@@ -66,21 +66,14 @@ function toDefaultNamespace(xml) {
     .replace(`xmlns:dmn="${MODEL_NS}"`, `xmlns="${MODEL_NS}"`);
 }
 
-/** Build a complete, standalone DMN 1.3 document string from one model. */
-export async function buildDmn(model, cfg) {
-  const moddle = createModdle();
+/** Build one decision-table `<decisionLogic>`; ids get `prefix` in a multi-decision file. */
+function buildTable(moddle, d, cfg, prefix) {
   const isC8 = cfg.platform === 'camunda8';
-  const d = model.decisions[0];
-  const decId = d.id;
-  // Also guarded in parseSheet; repeated here for models built or imported programmatically.
-  if (isC8 && C8_UNSUPPORTED_HIT_POLICIES.includes(String(d.hitPolicy).toUpperCase()))
-    throw new ConversionError([
-      {
-        message: `hit policy '${d.hitPolicy}' is not supported by Camunda 8 (use COLLECT or RULE ORDER)`,
-      },
-    ]);
-
-  const ids = clauseIds(d, cfg);
+  const base = clauseIds(d, cfg);
+  const ids = {
+    inputs: base.inputs.map((id) => prefix + id),
+    outputs: base.outputs.map((id) => prefix + id),
+  };
   const input = d.inputs.map((i, k) =>
     moddle.create('dmn:InputClause', {
       id: ids.inputs[k],
@@ -112,7 +105,7 @@ export async function buildDmn(model, cfg) {
 
   const rule = d.rules.map((r) =>
     moddle.create('dmn:DecisionRule', {
-      id: r.id,
+      id: prefix + r.id,
       ...(r.description ? { description: r.description } : {}),
       inputEntry: r.inputEntries.map((text, i) =>
         moddle.create('dmn:UnaryTests', {
@@ -129,8 +122,8 @@ export async function buildDmn(model, cfg) {
     }),
   );
 
-  const table = moddle.create('dmn:DecisionTable', {
-    id: `${decId}_decisionTable`,
+  return moddle.create('dmn:DecisionTable', {
+    id: `${d.id}_decisionTable`,
     preferredOrientation: 'Rule-as-Row',
     ...(d.hitPolicy && d.hitPolicy !== 'UNIQUE' ? { hitPolicy: d.hitPolicy } : {}),
     ...(d.aggregation ? { aggregation: d.aggregation } : {}),
@@ -138,29 +131,127 @@ export async function buildDmn(model, cfg) {
     output,
     rule,
   });
+}
 
-  const decision = moddle.create('dmn:Decision', {
-    id: decId,
-    name: d.name,
-    ...(d.description ? { description: d.description } : {}),
-    // Camunda 7 extension attributes; omitted for Camunda 8 (unsupported there).
-    ...(!isC8 && cfg.camunda.historyTimeToLive
-      ? { historyTimeToLive: String(cfg.camunda.historyTimeToLive) }
-      : {}),
-    ...(!isC8 && cfg.camunda.versionTag ? { versionTag: String(cfg.camunda.versionTag) } : {}),
-    decisionLogic: table,
-  });
-
+/**
+ * Diagram positions: the decisions nobody requires on the top row, each required decision
+ * one row below the lowest decision that requires it; left to right in model order.
+ */
+function layout(decisions, cfg) {
   const { x, y, width, height } = cfg.output.shape;
-  const shape = moddle.create('dmndi:DMNShape', {
-    id: `DMNShape_${decId}`,
-    dmnElementRef: decision,
-    isCollapsed: false,
-    bounds: moddle.create('dc:Bounds', { x, y, width, height }),
+  const level = new Map(decisions.map((d) => [d.id, 0]));
+  for (let pass = 0; pass < decisions.length; pass++)
+    for (const d of decisions)
+      for (const dep of d.requires || [])
+        if (level.has(dep) && level.get(dep) < level.get(d.id) + 1)
+          level.set(dep, level.get(d.id) + 1);
+  const used = new Map();
+  const pos = new Map();
+  for (const d of decisions) {
+    const row = level.get(d.id);
+    const col = used.get(row) || 0;
+    used.set(row, col + 1);
+    pos.set(d.id, { x: x + col * (width + 80), y: y + row * (height + 100), width, height });
+  }
+  return pos;
+}
+
+/**
+ * Build a complete, standalone DMN 1.3 document string from one model. A model with several
+ * decisions (a DRD, §3.7) gets each decision, its information requirements and a diagram edge
+ * per requirement; clause and rule ids are then prefixed with the decision id to stay unique.
+ */
+export async function buildDmn(model, cfg) {
+  const moddle = createModdle();
+  const isC8 = cfg.platform === 'camunda8';
+  const decisions = model.decisions;
+  // Also guarded in parseSheet; repeated here for models built or imported programmatically.
+  for (const d of decisions)
+    if (
+      !d.literalExpression &&
+      isC8 &&
+      C8_UNSUPPORTED_HIT_POLICIES.includes(String(d.hitPolicy).toUpperCase())
+    )
+      throw new ConversionError([
+        {
+          message: `hit policy '${d.hitPolicy}' is not supported by Camunda 8 (use COLLECT or RULE ORDER)`,
+        },
+      ]);
+  const multi = decisions.length > 1;
+
+  const elements = new Map();
+  const requirements = [];
+  for (const d of decisions) {
+    const prefix = multi ? `${d.id}_` : '';
+    const lit = d.literalExpression;
+    const informationRequirement = (d.requires || []).map((dep) => {
+      const req = moddle.create('dmn:InformationRequirement', {
+        id: `${d.id}_requires_${dep}`,
+        requiredDecision: moddle.create('dmn:DMNElementReference', { href: `#${dep}` }),
+      });
+      requirements.push({ req, from: dep, to: d.id });
+      return req;
+    });
+    elements.set(
+      d.id,
+      moddle.create('dmn:Decision', {
+        id: d.id,
+        name: d.name,
+        ...(d.description ? { description: d.description } : {}),
+        // Camunda 7 extension attributes; omitted for Camunda 8 (unsupported there).
+        ...(!isC8 && cfg.camunda.historyTimeToLive
+          ? { historyTimeToLive: String(cfg.camunda.historyTimeToLive) }
+          : {}),
+        ...(!isC8 && cfg.camunda.versionTag ? { versionTag: String(cfg.camunda.versionTag) } : {}),
+        ...(lit
+          ? {
+              variable: moddle.create('dmn:InformationItem', {
+                id: `${d.id}_variable`,
+                name: lit.variable,
+                ...typeRefAttr(lit.typeRef, cfg),
+              }),
+            }
+          : {}),
+        ...(informationRequirement.length ? { informationRequirement } : {}),
+        decisionLogic: lit
+          ? moddle.create('dmn:LiteralExpression', {
+              id: `${d.id}_literalExpression`,
+              text: lit.text,
+            })
+          : buildTable(moddle, d, cfg, prefix),
+      }),
+    );
+  }
+
+  const pos = layout(decisions, cfg);
+  const shapes = decisions.map((d) => {
+    const { x, y, width, height } = pos.get(d.id);
+    return moddle.create('dmndi:DMNShape', {
+      id: `DMNShape_${d.id}`,
+      dmnElementRef: elements.get(d.id),
+      isCollapsed: false,
+      bounds: moddle.create('dc:Bounds', { x, y, width, height }),
+    });
   });
+  const edges = requirements.map(({ req, from, to }) => {
+    const a = pos.get(from);
+    const b = pos.get(to);
+    return moddle.create('dmndi:DMNEdge', {
+      id: `DMNEdge_${req.id}`,
+      dmnElementRef: req,
+      waypoint: [
+        moddle.create('dc:Point', { x: a.x + a.width / 2, y: a.y }),
+        moddle.create('dc:Point', { x: b.x + b.width / 2, y: b.y + b.height }),
+      ],
+    });
+  });
+  const diagramId = model.__fileId || decisions[0].id;
   const dmnDI = moddle.create('dmndi:DMNDI', {
     diagrams: [
-      moddle.create('dmndi:DMNDiagram', { id: `DMNDiagram_${decId}`, diagramElements: [shape] }),
+      moddle.create('dmndi:DMNDiagram', {
+        id: `DMNDiagram_${diagramId}`,
+        diagramElements: [...shapes, ...edges],
+      }),
     ],
   });
 
@@ -177,7 +268,7 @@ export async function buildDmn(model, cfg) {
           executionPlatformVersion: cfg.camunda8.executionPlatformVersion,
         }
       : {}),
-    drgElement: [decision],
+    drgElement: decisions.map((d) => elements.get(d.id)),
     dmnDI,
   });
 

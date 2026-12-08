@@ -1809,18 +1809,19 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       });
     });
 
-    it('IMPORT-097 multi-decision workbook converts back to one file per decision', async () => {
+    it('IMPORT-097 a multi-decision workbook converts back to one DRD file', async () => {
       writeDmn('drd.dmn', multiDmn());
       await importOk('drd.dmn');
       convertOk('drd.xlsx', 'out2');
-      expect(listFiles(p('out2'))).toEqual(['ELIGIBILITY.dmn', 'OFFER.dmn']);
-      for (const f of listFiles(p('out2'))) {
-        const xml = readText(p('out2', f));
-        const defs = await parseDmn(xml);
-        expect(defs.drgElement.filter((e) => e.$type === 'dmn:Decision')).toHaveLength(1);
-        expect(xml).not.toContain('informationRequirement');
-        expect(xml).not.toContain('inputData');
-      }
+      expect(listFiles(p('out2'))).toEqual(['OFFER.dmn']);
+      const xml = readText(p('out2', 'OFFER.dmn'));
+      const decisions = (await parseDmn(xml)).drgElement.filter((e) => e.$type === 'dmn:Decision');
+      // ids follow identity.idCase (upper by default), as for any converted sheet
+      expect(decisions.map((d) => d.id)).toEqual(['ELIGIBILITY', 'OFFER']);
+      expect(decisions[1].informationRequirement.map((r) => r.requiredDecision.href)).toEqual([
+        '#ELIGIBILITY',
+      ]);
+      expect(xml).not.toContain('inputData');
     });
 
     it('IMPORT-098 a multi-sheet workbook round-trips per sheet', async () => {
@@ -1843,9 +1844,12 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
     it('IMPORT-099 decision tables mixed with a literal-expression decision', async () => {
       writeDmn('mixed.dmn', D_MIXED);
       const { r, wb } = await importOk('mixed.dmn');
-      const { name } = onlySheet(wb);
-      expect(name).toContain('Eligibility');
-      expect(r.stdout).toMatch(/\b1\b.*decision/i);
+      const names = Object.keys(wb);
+      expect(names).toHaveLength(2);
+      expect(names[0]).toContain('Greeting');
+      expect(names[1]).toContain('Eligibility');
+      expect(wb[names[0]][0]).toContain('expression');
+      expect(r.stdout).toMatch(/\b2\b.*decision/i);
     });
 
     it('IMPORT-100 two decisions with the same name get distinct sheets', async () => {
@@ -1856,7 +1860,7 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       expect(new Set(names).size).toBe(2);
       for (const n of names) expect(n).toContain('DMN');
       convertOk('drd.xlsx', 'out2');
-      expect(listFiles(p('out2'))).toEqual(['ELIGIBILITY.dmn', 'OFFER.dmn']);
+      expect(listFiles(p('out2'))).toEqual(['OFFER.dmn']);
     });
 
     it('IMPORT-101 long decision name keeps DMN in the 31-char sheet name', async () => {
@@ -1971,13 +1975,14 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       expectOk(r);
     });
 
-    it('IMPORT-110 only a literal-expression decision', () => {
+    it('IMPORT-110 only a literal-expression decision', async () => {
       writeDmn('lit.dmn', D_LITERAL);
-      const r = cli(['import', 'lit.dmn']);
-      expect(r.code).toBe(1);
-      expectCleanFail(r);
-      expect(r.stderr).toMatch(/No <decision> with a <decisionTable>|no decision table/i);
-      expectNoXlsx();
+      const { wb } = await importOk('lit.dmn');
+      const { rows } = onlySheet(wb);
+      const c = rows[0].indexOf('expression');
+      expect([rows[1][c], rows[2][c], rows[4][c]]).toEqual(['Greeting', 'string', '"hello"']);
+      convertOk('lit.xlsx', 'out2');
+      expect(readText(p('out2', 'GREETING.dmn'))).toContain('<literalExpression');
     });
 
     it('IMPORT-111 definitions with no decisions at all', () => {
@@ -2142,15 +2147,18 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       expect(out).toBe(xml);
     });
 
-    it('IMPORT-124 dmnToModels returns one model per decision table', async () => {
+    it('IMPORT-124 dmnToModels returns one model per decision table or literal expression', async () => {
       const multi = await dmnToModels(multiDmn(), cfg());
       expect(multi).toHaveLength(2);
       expect(multi.map((m) => m.decisions.length)).toEqual([1, 1]);
       expect(multi.map((m) => m.decisions[0].id)).toEqual(['Eligibility', 'Offer']);
       const mixed = await dmnToModels(D_MIXED, cfg());
-      expect(mixed).toHaveLength(1);
-      expect(mixed[0].decisions).toHaveLength(1);
-      expect(mixed[0].decisions[0].id).toBe('Eligibility');
+      expect(mixed.map((m) => m.decisions[0].id)).toEqual(['Greeting', 'Eligibility']);
+      expect(mixed[0].decisions[0].literalExpression).toEqual({
+        variable: 'Greeting',
+        typeRef: 'string',
+        text: '"hello"',
+      });
     });
 
     it('IMPORT-125 imported model shape matches §4', async () => {

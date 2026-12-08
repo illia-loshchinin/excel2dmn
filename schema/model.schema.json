@@ -19,11 +19,29 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "name", "hitPolicy", "inputs", "outputs", "rules"],
+        "required": ["id", "name"],
+        "oneOf": [
+          { "required": ["hitPolicy", "inputs", "outputs", "rules"] },
+          { "required": ["literalExpression"] }
+        ],
         "properties": {
           "id": { "type": "string" },
           "name": { "type": "string" },
           "description": { "type": "string" },
+          "requires": {
+            "description": "Ids of the decisions this one requires, derived from names (spec §3.7).",
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "literalExpression": {
+            "type": "object",
+            "required": ["variable", "typeRef", "text"],
+            "properties": {
+              "variable": { "type": "string" },
+              "typeRef": { "type": "string" },
+              "text": { "type": "string" }
+            }
+          },
           "hitPolicy": {
             "type": "string",
             "enum": ["UNIQUE", "FIRST", "PRIORITY", "ANY", "COLLECT", "RULE ORDER", "OUTPUT ORDER"]

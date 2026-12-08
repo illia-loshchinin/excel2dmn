@@ -4,6 +4,8 @@ import { dirname, join, basename, extname, relative, isAbsolute, resolve, sep } 
 import { loadConfig, deepMerge } from './config.js';
 import { parseWorkbookSheets } from './excel-to-json.js';
 import { buildDmn } from './json-to-dmn.js';
+import { linkModels, mergeGroup, requirementWarnings } from './drd.js';
+import { ConversionError } from './errors.js';
 import { analyzeModel } from './analyze.js';
 import { readFileSync as _read } from 'node:fs';
 import { dmnToModels } from './dmn-to-json.js';
@@ -20,7 +22,7 @@ export { ConversionError } from './errors.js';
 
 function outputPath(model, inputPath, cfg) {
   const dir = cfg.output.outDir || dirname(inputPath);
-  const id = model.decisions[0].id;
+  const id = model.__fileId || model.decisions[0].id;
   const file = cfg.output.fileNameTemplate
     .replace('<decisionId>', () => id)
     .replace('<sheetName>', () => model.__sheet || id);
@@ -64,11 +66,44 @@ export async function convert(inputPath, options = {}) {
   const cfg =
     options.config || loadConfig({ configPath: options.configPath, overrides: options.overrides });
   const parsed = await parseWorkbookSheets(inputPath, cfg, { sheet: options.sheet });
+  const problems = parsed.filter((p) => p.error).map(({ sheet, error }) => ({ sheet, error }));
+
+  // §3.7: sheets whose decisions refer to each other's results form one DRD file ("unit").
+  const { groups } = linkModels(
+    parsed.filter((p) => p.model).map((p) => p.model),
+    cfg,
+  );
   // Checked before anything is written, so a rejected --out leaves no files behind.
-  if (options.out && parsed.length > 1)
+  if (options.out && groups.length + problems.length > 1)
     throw new Error(
-      `--out is only valid for a single DMN sheet (found ${parsed.length}); use --out-dir`,
+      groups.length < parsed.length
+        ? `--out is only valid for a single DMN sheet or one set of linked sheets (found ${parsed.length} sheets that give ${groups.length + problems.length} files); use --out-dir`
+        : `--out is only valid for a single DMN sheet (found ${parsed.length}); use --out-dir`,
     );
+  const units = [];
+  for (const g of groups) {
+    if (!g.problems.length) {
+      units.push({ members: g.models, model: g.models.length > 1 ? mergeGroup(g) : g.models[0] });
+      continue;
+    }
+    // A DRD is written as one file, so a link problem fails every sheet of it.
+    const failing = new Set(g.problems.map((p) => p.model));
+    for (const m of g.models) {
+      const own = g.problems.filter((p) => p.model === m);
+      const others = [...failing].filter((f) => f !== m).map((f) => `"${f.__sheet}"`);
+      problems.push({
+        sheet: m.__sheet,
+        error: own.length
+          ? new ConversionError(
+              own.map(({ message, location }) => ({ message, location })),
+              `Cannot convert sheet "${m.__sheet}":`,
+            )
+          : new Error(
+              `not converted: its decision is linked (one DRD file) with sheet(s) ${others.join(', ')}, which failed`,
+            ),
+      });
+    }
+  }
 
   // An output (or its .model.json) that is the input workbook would destroy it.
   const assertNotInput = (dmnPath) => {
@@ -83,68 +118,76 @@ export async function convert(inputPath, options = {}) {
   if (options.out && options.write !== false) assertNotInput(options.out);
 
   const results = [];
-  const problems = parsed.filter((p) => p.error).map(({ sheet, error }) => ({ sheet, error }));
+  const unitProblem = (unit, error) => {
+    for (const m of unit.members) problems.push({ sheet: m.__sheet, error });
+  };
 
-  // Two sheets resolving to one output file would overwrite each other: fail them all.
+  // Two units resolving to one output file would overwrite each other: fail them all.
   const paths = new Map();
   const colliding = new Set();
   if (!options.out && options.write !== false) {
     const byPath = new Map();
-    for (const { model } of parsed.filter((p) => p.model)) {
+    for (const unit of units) {
       try {
-        const path = outputPath(model, inputPath, cfg);
+        const path = outputPath(unit.model, inputPath, cfg);
         assertNotInput(path);
-        paths.set(model, path);
+        paths.set(unit, path);
         const key = resolve(path).toLowerCase();
-        byPath.set(key, [...(byPath.get(key) || []), model]);
+        byPath.set(key, [...(byPath.get(key) || []), unit]);
       } catch (error) {
-        problems.push({ sheet: model.__sheet, error });
-        colliding.add(model);
+        unitProblem(unit, error);
+        colliding.add(unit);
       }
     }
     for (const group of byPath.values()) {
       if (group.length < 2) continue;
-      const names = group.map((m) => `"${m.__sheet}"`).join(', ');
-      for (const m of group) {
-        problems.push({
-          sheet: m.__sheet,
-          error: new Error(
-            `output path ${paths.get(m)} is used by sheets ${names} — check output.fileNameTemplate`,
+      const names = group
+        .flatMap((u) => u.members)
+        .map((m) => `"${m.__sheet}"`)
+        .join(', ');
+      for (const u of group) {
+        unitProblem(
+          u,
+          new Error(
+            `output path ${paths.get(u)} is used by sheets ${names} — check output.fileNameTemplate`,
           ),
-        });
-        colliding.add(m);
+        );
+        colliding.add(u);
       }
     }
   }
-  for (const { model } of parsed.filter((p) => p.model && !colliding.has(p.model))) {
+  for (const unit of units.filter((u) => !colliding.has(u))) {
     try {
-      const analysis = cfg.analysis.enabled || options.analyze ? analyzeModel(model, cfg) : null;
-      const result = {
+      const unitResults = unit.members.map((model) => ({
         sheet: model.__sheet,
         model,
-        analysis,
+        analysis:
+          (cfg.analysis.enabled || options.analyze) && !model.decisions[0].literalExpression
+            ? analyzeModel(model, cfg)
+            : null,
         decisionId: model.decisions[0].id,
         warnings: model.__warnings || [],
-      };
+      }));
       if (!options.validateOnly) {
-        const xml = await buildDmn(model, cfg);
-        result.xml = xml;
+        const xml = await buildDmn(unit.model, cfg);
+        let written = {};
         if (options.write !== false) {
-          const dmnPath = options.out || paths.get(model) || outputPath(model, inputPath, cfg);
+          const dmnPath = options.out || paths.get(unit) || outputPath(unit.model, inputPath, cfg);
           const jsonPath = jsonPathFor(dmnPath, cfg, options);
           mkdirSync(dirname(dmnPath), { recursive: true });
           writeFileSync(dmnPath, xml, 'utf8');
-          result.path = dmnPath;
+          written = { path: dmnPath };
           if (jsonPath) {
             // An --out name without a .dmn extension must not be overwritten by its model.
-            writeFileSync(jsonPath, JSON.stringify(stripInternal(model), null, 2), 'utf8');
-            result.jsonPath = jsonPath;
+            writeFileSync(jsonPath, JSON.stringify(stripInternal(unit.model), null, 2), 'utf8');
+            written.jsonPath = jsonPath;
           }
         }
+        for (const r of unitResults) Object.assign(r, { xml }, written);
       }
-      results.push(result);
+      results.push(...unitResults);
     } catch (err) {
-      problems.push({ sheet: model.__sheet, error: err });
+      unitProblem(unit, err);
     }
   }
   return { results, problems };
@@ -172,7 +215,8 @@ function assertDmn13(xml) {
 }
 
 function stripInternal(model) {
-  const { __sheet, __warnings, __platform, __camunda8, ...rest } = model;
+  const { __sheet, __warnings, __platform, __camunda8, __fileId, ...rest } = model;
+  void __fileId;
   void __sheet;
   void __warnings;
   void __platform;
@@ -185,7 +229,7 @@ function stripInternal(model) {
  * `layoutUpgraded` is true when the template adds the allowed-values and/or input-variable
  * header rows (the returned `config` holds the layout to convert it back with)
  * although the config has none (it must be converted back with that layout).
- * @returns {Promise<{path:string, models:Array, config:object, platform:string, layoutUpgraded:boolean}>}
+ * @returns {Promise<{path:string, models:Array, config:object, platform:string, layoutUpgraded:boolean, warnings:string[]}>}
  */
 export async function importDmn(dmnPath, options = {}) {
   const cfg =
@@ -210,7 +254,9 @@ export async function importDmn(dmnPath, options = {}) {
   // auto-upgrade to the opt-in layout (allowed values above the label row) so the
   // exported template is lossless.
   const hasAllowed = models.some((mo) =>
-    [...mo.decisions[0].inputs, ...mo.decisions[0].outputs].some((c) => c.allowedValues),
+    [...(mo.decisions[0].inputs ?? []), ...(mo.decisions[0].outputs ?? [])].some(
+      (c) => c.allowedValues,
+    ),
   );
   let writeCfg = cfg;
   if (hasAllowed && cfg.header.allowedValuesOffset == null)
@@ -219,7 +265,9 @@ export async function importDmn(dmnPath, options = {}) {
       rules: { startOffset: Math.max(writeCfg.rules.startOffset, 5) },
     });
   // Likewise for camunda:inputVariable: add its own row below the last header row.
-  const hasInputVariable = models.some((mo) => mo.decisions[0].inputs.some((i) => i.inputVariable));
+  const hasInputVariable = models.some((mo) =>
+    (mo.decisions[0].inputs ?? []).some((i) => i.inputVariable),
+  );
   if (hasInputVariable && cfg.header.inputVariableOffset == null) {
     const H = writeCfg.header;
     const row = Math.max(H.nameOffset, H.typeOffset, H.labelOffset, H.allowedValuesOffset ?? 0) + 1;
@@ -253,7 +301,14 @@ export async function importDmn(dmnPath, options = {}) {
   // Platform detected from the source DMN's modeler metadata (§6.6). Surfaced so callers
   // (and the CLI) can re-convert the produced template with the matching --platform.
   const platform = models.some((m) => m.__platform === 'camunda8') ? 'camunda8' : 'camunda7';
-  return { path: out, models, config: writeCfg, platform, layoutUpgraded };
+  const warnings = [
+    ...(models.__dropped || []).map(
+      (what) =>
+        `${what} is not imported — the workbook holds decision tables and literal expressions only`,
+    ),
+    ...requirementWarnings(models, { ...writeCfg, platform }),
+  ];
+  return { path: out, models, config: writeCfg, platform, layoutUpgraded, warnings };
 }
 
 export { basename, extname }; // re-export path helpers used by the CLI

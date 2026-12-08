@@ -21,6 +21,7 @@
     "policy": "policy",
     "annotations": "annotations",
     "description": "description",
+    "expression": "expression",
     "annotationSeparator": " | ",
     "caseInsensitive": true
   },
@@ -155,5 +156,8 @@
     "failOn": "none",
     "format": "text",
     "gapsMaxCombos": 100000
+  },
+  "drd": {
+    "autoLink": true
   }
 }

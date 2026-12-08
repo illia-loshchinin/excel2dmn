@@ -34,6 +34,8 @@ function flattenLeaves(obj, prefix = '') {
 const INTENTIONALLY_UNPROMPTED = {
   'header.nameOffset': 'raw offset — advanced layout, edit by hand',
   'header.typeOffset': 'raw offset — advanced layout, edit by hand',
+  'markers.expression': 'literal-expression sheet marker; rename by hand if ever needed',
+  'drd.autoLink': 'on by default; turned off by hand only to keep one file per sheet',
   'markers.description': 'optional decision-description marker; rename by hand if ever needed',
   'header.inputVariableOffset': 'raw offset — Camunda 7 only advanced layout, edit by hand',
   'rules.detectBy': 'single supported strategy',

@@ -43,6 +43,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     annotations: 'annotations',
     // Optional decision-level description (<decision><description>, Modeler "Documentation").
     description: 'description',
+    // Literal-expression decision sheet: one column with this marker (§3.7).
+    expression: 'expression',
     annotationSeparator: ' | ',
     caseInsensitive: true,
   },
@@ -131,6 +133,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     format: 'text',
     gapsMaxCombos: 100000,
   },
+  // Decision requirements (§3.7): a decision whose input refers to another sheet's result (its
+  // output name, decision id or expression variable) requires it, and linked sheets are written
+  // as one DRD file. false → every sheet is its own file, with no requirements.
+  drd: { autoLink: true },
 });
 
 function isObject(v) {

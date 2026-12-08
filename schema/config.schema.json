@@ -40,6 +40,7 @@
         "policy": { "type": "string" },
         "annotations": { "type": "string" },
         "description": { "type": "string" },
+        "expression": { "type": "string" },
         "annotationSeparator": { "type": "string" },
         "caseInsensitive": { "type": "boolean" }
       }
@@ -150,6 +151,12 @@
         "failOn": { "enum": ["none", "error", "any"] },
         "format": { "enum": ["text", "json", "junit"] },
         "gapsMaxCombos": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "drd": {
+      "type": "object",
+      "properties": {
+        "autoLink": { "type": "boolean" }
       }
     }
   }

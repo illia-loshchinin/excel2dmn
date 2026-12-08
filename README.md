@@ -72,14 +72,17 @@ scenarios in [`test/e2e/scenarios/`](./test/e2e/scenarios/).
 | Rule annotations (rule `description`)                                                                  | `annotations` marker column(s)                             |                            ✅                             |                                      ✅                                       |
 | `historyTimeToLive`, `versionTag`                                                                      | config (`camunda.*`)                                       |                            ✅                             |                           — (not part of Camunda 8)                           |
 | Execution-platform metadata                                                                            | config (`camunda8.*`)                                      |                             —                             |                                      ✅                                       |
+| Literal-expression decision (variable, typeRef, FEEL text)                                             | an `expression` marker column instead of the table columns |                            ✅                             |                                      ✅                                       |
+| DRD — decisions linked by information requirements, found from names (§ below)                         | one sheet per decision; linked sheets → one `.dmn`         |                            ✅                             |                                      ✅                                       |
 | Diagram (DMNDI shape)                                                                                  | generated                                                  |                            ✅                             |                                      ✅                                       |
 
 **Outside the scope of a decision-table workbook** (not converted):
 
-- Several decisions **linked into a DRD** (information/knowledge requirements, input data, BKMs,
-  knowledge sources). Each sheet becomes its own `.dmn`; `import` of a multi-decision file gives
-  one sheet per decision table and drops the requirements between them.
-- Decisions that are not decision tables (literal expression, context, …) — `import` skips them.
+- The other DRD elements — input data, business knowledge models (BKMs), knowledge sources and
+  knowledge/authority requirements. `import` keeps the decisions and the requirements between
+  them and warns about the rest.
+- Decision logic other than a decision table or a literal expression (context, invocation,
+  relation, list, function) — `import` skips such decisions.
 - Expression languages other than FEEL (JUEL, JavaScript, Groovy in Camunda 7).
 - `defaultOutputEntry`, and descriptions on individual input/output columns (DMN 1.3 allows
   them, but Camunda Modeler does not edit them and the Camunda 7 engine ignores the default).
@@ -255,7 +258,7 @@ Only sheets whose **name contains `DMN`** are processed. Each sheet uses a **4-r
 
 | Row    | Purpose                                                                                                                                                                                      |
 | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Marker | `input` · `output` · `policy` · `ID` · `name` · `description` · `Annotations` (anything else = ignored)                                                                                      |
+| Marker | `input` · `output` · `policy` · `ID` · `name` · `description` · `Annotations` · `expression` (anything else = ignored)                                                                       |
 | Name   | Input: the input expression — a name (`orderTotal`), a path (`customer.age`) or any FEEL (`amount * 1.2`). Output: its name. For `ID`/`name`/`description`/`policy` this row holds the value |
 | Type   | `string` · `boolean` · `integer` · `long` · `double` · `date` · `Any`; Camunda 8 also accepts `number`, `time`, `dateTime`, durations                                                        |
 | Label  | Human column header, directly above the rules                                                                                                                                                |
@@ -272,6 +275,29 @@ Two optional header rows are switched on in the config:
   (the row sits below the label row; with allowed values too, use `inputVariableOffset: 5` and
   `startOffset: 6`). A blank cell means no input variable for that column. See [`SOLUTION_SPEC.md`](./SOLUTION_SPEC.md) for the full
   format contract and `definitions/shipping_rates_DMN.xlsx` for a worked example.
+
+### Several linked decisions (DRD) and literal expressions
+
+A sheet can hold a **literal-expression decision** instead of a table: an `expression` marker
+column whose name row is the result variable, whose type row is its `typeRef` and whose first rule
+row is the FEEL text (`amount * 1.2`). `ID`, `name` and `description` work as for a table.
+
+When an input expression (or a literal expression) of one sheet uses the **result of another
+sheet's decision**, the two are linked by an information requirement and written into **one
+`.dmn`** (a DRD), named after the decision at the top. Sheets that nobody links stay separate
+files. Nothing is rewritten — the name you use must be the one the engine provides, and the two
+engines differ:
+
+| Required decision                      | Camunda 7 provides | Camunda 8 provides |
+| -------------------------------------- | ------------------ | ------------------ |
+| decision table with one output `o`     | `o`                | the decision id    |
+| decision table with outputs `o1`, `o2` | `o1`, `o2`         | `ID.o1`, `ID.o2`   |
+| literal expression, variable `v`       | `v`                | `v`                |
+
+**To use one workbook on both platforms**, name a single-output table's output like its decision
+id (`ID` = `SEASON`, output `SEASON`) and refer to `SEASON`; literal expressions work as they are.
+A reference the target platform would not resolve, a name provided by two decisions and a cycle
+are errors, with the name to write instead. `"drd": { "autoLink": false }` turns linking off.
 
 ---
 
