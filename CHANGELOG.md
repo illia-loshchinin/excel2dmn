@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `excel2dmn convert --diagnostics <file>` writes a local JSON bundle for bug reports: tool, Node and OS versions, the options used, the non-default config, and per sheet the hit policy, column types, rule count and every warning or error with its `Sheet!Cell` location. Nothing is sent anywhere, paths and cell values are left out, and a failure to write the file never changes the conversion's exit code.
 - CI measures test coverage (`npm run test:coverage`, v8) and fails when it drops below the thresholds in `vitest.config.js`; the lcov report is uploaded as a build artifact.
 - `npm run test:engine` (and an `Engine check` workflow): converted decision tables are evaluated by the real Camunda 7 and Camunda 8 decision engines — hit policies, aggregators, ranges, lists, negation, booleans, decimals and multiple outputs — not only re-parsed.
+- A `Nightly` workflow that builds and tests against the newest dependencies (within `package.json` ranges nightly, newest majors weekly), runs the licence and audit gates on them, and opens a tracking issue when they break.
 
 ## [1.0.2] — 2026-12-08
 
