@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig } from './config.js';
+import { buildDiagnostics } from './diagnostics.js';
 import { convert, importDmn } from './index.js';
 import { writeTemplate } from './init-template.js';
 import { buildConfig, serializeConfig } from './init-config.js';
@@ -29,8 +30,33 @@ function fail(msg) {
   process.exit(1);
 }
 
+/** Write the opt-in diagnostics bundle; a failure here must never change the conversion's outcome. */
+function writeDiagnostics(target, inputPath, state, opts) {
+  try {
+    if (target === inputPath) throw new Error('refusing to overwrite the input workbook');
+    const bundle = buildDiagnostics({ version, options: opts, ...state });
+    writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+    console.error(`diagnostics written to ${target} — review it before sharing`);
+  } catch (err) {
+    console.error(`warning: could not write diagnostics: ${err.message}`);
+  }
+}
+
 async function convertAction(input, opts) {
+  const state = {};
+  try {
+    await runConvert(input, opts, state);
+  } catch (err) {
+    state.error = err;
+    throw err;
+  } finally {
+    if (opts.diagnostics) writeDiagnostics(resolve(opts.diagnostics), resolve(input), state, opts);
+  }
+}
+
+async function runConvert(input, opts, state) {
   const cfg = loadConfig({ configPath: opts.config, overrides: buildOverrides(opts) });
+  state.config = cfg;
   const inputPath = resolve(input);
 
   const { results, problems } = await convert(inputPath, {
@@ -41,6 +67,8 @@ async function convertAction(input, opts) {
     validateOnly: opts.validateOnly,
     out: opts.out ? resolve(opts.out) : undefined,
   });
+  state.results = results;
+  state.problems = problems;
 
   for (const r of results) {
     console.log(
@@ -72,7 +100,12 @@ async function convertAction(input, opts) {
     }
     process.exitCode = 1;
   }
-  if (!results.length && !problems.length) fail('nothing to convert');
+  if (!results.length && !problems.length) {
+    state.error = new Error('nothing to convert');
+    // process.exit skips the caller's finally, so write the bundle here first.
+    if (opts.diagnostics) writeDiagnostics(resolve(opts.diagnostics), inputPath, state, opts);
+    fail('nothing to convert');
+  }
 }
 
 /** Quote a path for a copy-pasteable POSIX shell command (left bare when already safe). */
@@ -195,6 +228,10 @@ export function buildProgram() {
     .option('--analyze', 'run static analysis (overlap/gaps/duplicates)')
     .option('--validate-only', 'parse + validate; do not emit DMN')
     .option('--no-pretty', 'disable XML pretty-printing')
+    .option(
+      '--diagnostics <file>',
+      'write a local JSON bundle for bug reports (nothing is sent anywhere)',
+    )
     .action(convertAction);
 
   // convert is the default command, so `excel2dmn --help` lists its options too (spec §7).

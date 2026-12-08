@@ -59,6 +59,7 @@ const INTENTIONALLY_UNPROMPTED = {
   'output.shape.y': 'DI shape geometry',
   'output.shape.width': 'DI shape geometry',
   'output.shape.height': 'DI shape geometry',
+  configVersion: 'file format version, written by the tool, not a user choice',
   'analysis.checks': 'fixed set of analysis checks',
   'analysis.gapsMaxCombos': 'performance guard rail',
 };

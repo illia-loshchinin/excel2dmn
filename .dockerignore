@@ -12,6 +12,7 @@ src/**
 !src/camunda-moddle.js
 !src/cli.js
 !src/config.js
+!src/diagnostics.js
 !src/dmn-to-json.js
 !src/domain.js
 !src/errors.js
