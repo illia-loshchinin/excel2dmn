@@ -284,6 +284,7 @@ row is the FEEL text (`amount * 1.2`). `ID`, `name` and `description` work as fo
 
 Existing workbooks keep one file per sheet by default. To link decisions, set
 `"drd": { "autoLink": true }` in the configuration used for import and conversion.
+With linking enabled, every selected sheet must parse successfully before any file is written.
 When an input expression (or a literal expression) of one sheet uses the **result of another
 sheet's decision**, the two are linked by an information requirement and written into **one
 `.dmn`** (a DRD), named after the decision at the top. Sheets that nobody links stay separate

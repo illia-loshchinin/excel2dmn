@@ -68,6 +68,21 @@ export async function convert(inputPath, options = {}) {
   const parsed = await parseWorkbookSheets(inputPath, cfg, { sheet: options.sheet });
   const problems = parsed.filter((p) => p.error).map(({ sheet, error }) => ({ sheet, error }));
 
+  // Failed sheets have no reliable list of exported names. With inference enabled
+  // a consumer could otherwise be written as an independent decision.
+  if (cfg.drd?.autoLink && problems.length && parsed.length > 1) {
+    for (const { sheet, model } of parsed) {
+      if (model)
+        problems.push({
+          sheet,
+          error: new Error(
+            'cannot infer decision links until all selected sheets parse successfully',
+          ),
+        });
+    }
+    return { results: [], problems };
+  }
+
   // §3.7: sheets whose decisions refer to each other's results form one DRD file ("unit").
   const { groups } = linkModels(
     parsed.filter((p) => p.model).map((p) => p.model),

@@ -193,7 +193,8 @@ on Camunda 7.22 and dmn-scala 1.10, which Camunda 8 runs):
 A reference the target platform does not resolve is an error naming what to write. The portable
 convention is a single-output table whose output name equals its decision id. Also errors: a
 name that is the result of more than one decision, and a requirement cycle. A failing link fails
-every sheet of that DRD.
+every sheet of that DRD. If a sheet cannot be parsed, its result names are unknown. When
+linking is enabled, conversion withholds all selected sheets until parsing succeeds.
 
 **Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the
 requirements implicitly: it warns when a requirement of the source cannot be derived again from
@@ -205,7 +206,7 @@ logic).
 
 ## 4. Intermediate JSON model
 
-Stable, human-diffable contract between the two stages. **One model per DMN sheet**, each producing one `.dmn` file. Within a model, `decisions` has length 1 (one decision per sheet) — the array shape is kept for DRD serialization and forward-compatibility. A workbook with N DMN sheets yields N independent models (and N `.dmn` files); the models are never merged.
+Parsing produces one model per selected sheet. With linking enabled, serialization groups connected decisions into one document and writes their dependencies in `requires`. Independent models each produce one file.
 
 ### 4.1 Shape (example, abbreviated)
 

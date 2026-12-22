@@ -216,3 +216,13 @@ describe('DRD references and generated ids', () => {
     expect((await reparse(xml)).warnings).toEqual([]);
   });
 });
+
+it('keeps invocation arguments but excludes function names from DRD links', () => {
+  expect([...feelNames('sum(items) + count(lines)', 'expression')]).toEqual(['items', 'lines']);
+});
+it.each(['/* note */ 9', '// note\n9'])(
+  'checks the literal type after comments (case %#)',
+  (text) => {
+    expect(validateEntry(text, 'string', 'expression', cfg)).toMatch(/quoted string/);
+  },
+);
