@@ -46,20 +46,24 @@ Triggered by a `v*` tag. The **build** job runs on a fresh Ubuntu runner:
 1. **Checkout** the repo at the tagged commit.
 2. **Setup Node 24** pointed at the public npm registry. Node 24 bundles npm 11,
    which Trusted Publishing needs (>= 11.5.1).
-3. **`npm ci`** — clean, exact install from `package-lock.json`.
+3. **`npm ci --ignore-scripts`** — clean, exact install from `package-lock.json`.
 4. **`npm run lint && npm test`** — if either fails, the job stops and nothing
    is published. This is the safety gate.
-5. **`npm run licenses:notices`, then `npm pack`** — builds
-   `excel2dmn-X.Y.Z.tgz` with `THIRD-PARTY-NOTICES.txt` inside. (Publishing a
-   tarball skips `prepublishOnly`, so the notices are generated here.)
-6. **`npm publish ./excel2dmn-X.Y.Z.tgz --access public`** — publishes that
-   exact tarball to npm. The runner's OIDC identity is verified against the
-   package's Trusted Publisher config, and an npm provenance attestation is
-   generated automatically (`publishConfig.provenance` is `true` in
-   `package.json`).
+5. **`npm run pack:release`** builds and verifies `excel2dmn-X.Y.Z.tgz` outside
+   the working tree. npm ignores dependency overrides below the project root.
+   The package therefore bundles ExcelJS and its locked production dependencies.
+   The build records the exact `uuid` and `unzipper` versions in the bundled
+   ExcelJS manifest and third-party notices. ExcelJS source is unchanged.
+   Both the staging tree and a clean consumer install must pass the production
+   audit at high severity. The check verifies the resolved versions and runs
+   the installed CLI on the shipping example. Only a verified tarball is copied back.
 
-Then:
+The remaining jobs run on separate runners.
 
+- **publish** downloads the archive and verifies the versioned filename and SHA-256
+  against the build output. Only a tag push publishes the tarball to npm via
+  OIDC with provenance and lifecycle scripts disabled. The build and tests run
+  with read-only permissions. Manual backfills skip npm publication.
 - **release** — creates the GitHub Release for the tag (title = tag, notes
   generated from merged PRs) if it doesn't exist yet, and uploads the tarball.
 - **provenance** — the official
@@ -77,7 +81,7 @@ Then:
 - [ ] Production dependencies are clean: `npm audit --omit=dev`
 - [ ] `CHANGELOG.md`: rename `[Unreleased]` to the new version with today's date,
       add a fresh empty `[Unreleased]`, and update the compare links at the bottom
-- [ ] `npm pack --dry-run` lists only the intended files
+- [ ] `npm run pack:release` passes. Inspect the archive with `tar -tzf excel2dmn-X.Y.Z.tgz`.
 - [ ] Working tree is clean (`git status`)
 - [ ] The version you're about to publish does **not** already exist on npm
 
@@ -151,10 +155,9 @@ branch as the build ref rather than the tag; verify it with
 - **Republishing with no code change is allowed** but discouraged as a habit —
   it adds noise to the version history. If you do it (e.g. to validate the
   pipeline), say so in `CHANGELOG.md`.
-- **Manual publish (rarely needed).** Because `publishConfig.provenance` is on,
-  a local `npm publish` fails with "provider: null" (no OIDC on your laptop).
-  Override with `npm publish --access public --no-provenance`. Prefer the tagged
-  CI release so provenance is preserved.
+- **Manual packaging.** Use `npm run pack:release` and keep the verified archive
+  intact. Direct publication from the source directory is disabled. Tagged CI
+  publishes the verified tarball with provenance.
 
 ## One-time setup (already done)
 

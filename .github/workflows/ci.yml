@@ -19,6 +19,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run format:check
+      - name: Check a clean install of the release tarball
+        if: matrix.node == 24
+        run: npm run pack:release
       # Runs the suite and enforces the thresholds in vitest.config.js.
       - run: npm run test:coverage
       - if: matrix.node == 22
