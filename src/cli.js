@@ -129,6 +129,8 @@ function layoutNotes(models) {
 function layoutConfig(cfg) {
   const { labelOffset, allowedValuesOffset, inputVariableOffset } = cfg.header;
   const header = [
+    ...(cfg.header.nameOffset !== 1 ? [`"nameOffset": ${cfg.header.nameOffset}`] : []),
+    ...(cfg.header.typeOffset !== 2 ? [`"typeOffset": ${cfg.header.typeOffset}`] : []),
     ...(allowedValuesOffset != null ? [`"allowedValuesOffset": ${allowedValuesOffset}`] : []),
     `"labelOffset": ${labelOffset}`,
     ...(inputVariableOffset != null ? [`"inputVariableOffset": ${inputVariableOffset}`] : []),

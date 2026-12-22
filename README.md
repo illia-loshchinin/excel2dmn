@@ -282,6 +282,8 @@ A sheet can hold a **literal-expression decision** instead of a table: an `expre
 column whose name row is the result variable, whose type row is its `typeRef` and whose first rule
 row is the FEEL text (`amount * 1.2`). `ID`, `name` and `description` work as for a table.
 
+Existing workbooks keep one file per sheet by default. To link decisions, set
+`"drd": { "autoLink": true }` in the configuration used for import and conversion.
 When an input expression (or a literal expression) of one sheet uses the **result of another
 sheet's decision**, the two are linked by an information requirement and written into **one
 `.dmn`** (a DRD), named after the decision at the top. Sheets that nobody links stay separate
@@ -297,7 +299,7 @@ engines differ:
 **To use one workbook on both platforms**, name a single-output table's output like its decision
 id (`ID` = `SEASON`, output `SEASON`) and refer to `SEASON`; literal expressions work as they are.
 A reference the target platform would not resolve, a name provided by two decisions and a cycle
-are errors, with the name to write instead. `"drd": { "autoLink": false }` turns linking off.
+are errors, with the name to write instead.
 
 ---
 
@@ -328,7 +330,9 @@ const xml = await buildDmn(model, cfg);
 ```bash
 npm install
 npm test          # vitest (golden-file, multi-sheet, validation, analysis, init)
+npm run test:coverage   # same, plus the coverage thresholds CI enforces
 npm run lint
+npm run test:engine   # evaluate the output with the real Camunda 7 and 8 engines (needs Java + Maven)
 npm run convert -- definitions/shipping_rates_DMN.xlsx --out-dir out
 ```
 

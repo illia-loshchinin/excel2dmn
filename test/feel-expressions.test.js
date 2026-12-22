@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWorkbook, buildDmn, reparse, loadConfig } from '../src/index.js';
-import { validateEntry } from '../src/feel-validate.js';
+import { validateEntry, feelNames } from '../src/feel-validate.js';
 
 const cfg = loadConfig({});
 
@@ -182,5 +182,37 @@ describe('FEEL in rule cells', () => {
       '"EXPRESS"',
       'upper case(name)',
     ]);
+  });
+});
+
+describe('DRD references and generated ids', () => {
+  it.each([
+    ['for x in a, y in x return x+y', ['a']],
+    ['some x in xs satisfies x>0', ['xs']],
+    ['{a: source, b: a + delta}', ['source', 'delta']],
+    ['function(foo, bar) foo * baz', ['baz']],
+    ['xs[item > 1]', ['xs']],
+    ['x + (for x in xs return x)', ['x', 'xs']],
+  ])('links only free names in %s', (expr, expected) => {
+    expect([...feelNames(expr, 'expression')]).toEqual(expected);
+  });
+
+  it('reserves generated expression, entry and rule ids throughout the document', async () => {
+    const path = await workbook(
+      table(
+        [['a', 'integer']],
+        [['-', '1', '2', '3']],
+        [
+          ['a_expression', 'integer'],
+          ['a_1', 'integer'],
+          ['rule_1', 'integer'],
+        ],
+      ),
+    );
+    const [model] = await parseWorkbook(path, cfg);
+    const xml = await buildDmn(model, cfg);
+    const ids = [...xml.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect((await reparse(xml)).warnings).toEqual([]);
   });
 });

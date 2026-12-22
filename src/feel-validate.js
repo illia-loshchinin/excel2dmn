@@ -102,7 +102,7 @@ const MESSAGES = {
  * @returns {string|null} an error message, or null when valid.
  */
 export function validateEntry(text, typeRef, unit, cfg) {
-  if (text === '' || text === '-') return null; // wildcard / irrelevant
+  if (text === '' || (unit === 'unary' && text === '-')) return null; // wildcard / irrelevant
   const syntaxOnly = new Set(cfg.types.syntaxOnly);
   const isAny = isAnyType(typeRef, cfg);
   const { hasError, tree } = analyzeFeel(text, unit);
@@ -141,10 +141,41 @@ export function feelNames(text, unit) {
   const { hasError, tree } = analyzeFeel(text, unit);
   const names = new Set();
   if (hasError) return names;
-  const cursor = tree.cursor();
-  do {
-    if (cursor.type.name === 'VariableName') names.add(text.slice(cursor.from, cursor.to));
-  } while (cursor.next());
+  // Scope is lexical. A local iterator, function parameter or context field must
+  // never create a dependency on an unrelated decision with the same name.
+  const value = (node) => text.slice(node.from, node.to);
+  function visit(node, scope) {
+    if (node.name === 'VariableName') {
+      if (!scope.has(value(node))) names.add(value(node));
+      return;
+    }
+    const local = [
+      'ForExpression',
+      'QuantifiedExpression',
+      'FunctionDefinition',
+      'Context',
+      'FilterExpression',
+    ].includes(node.name)
+      ? new Set(scope)
+      : scope;
+    for (const child of children(node)) {
+      if (child.name === 'InExpressions') {
+        for (const binding of child.getChildren('InExpression')) {
+          visit(binding, local);
+          local.add(value(binding.getChild('Name')));
+        }
+      } else if (child.name === 'FormalParameters') {
+        for (const param of child.getChildren('FormalParameter'))
+          local.add(value(param.getChild('ParameterName')));
+      } else if (child.name === 'ContextEntry') {
+        visit(child, local);
+        local.add(value(child.getChild('Key')).replace(/^"|"$/g, ''));
+      } else if (node.name === 'FilterExpression' && child.name === '[') {
+        local.add('item');
+      } else visit(child, local);
+    }
+  }
+  visit(tree.topNode, new Set());
   return names;
 }
 

@@ -10,3 +10,10 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+  # The Camunda engines the engine check evaluates against (test/engine).
+  - package-ecosystem: maven
+    directories: [/test/engine/camunda7, /test/engine/camunda8]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    groups:
+      engines: { patterns: ['*'] }

@@ -13,6 +13,7 @@
 // So a single-output table whose output is named like its decision id (id `SEASON`, output
 // `SEASON`) can be referred to by one name on both platforms. Nothing is rewritten: a reference
 // that the target platform would not resolve is reported with the name to use instead.
+import { toNcNameId } from './ids.js';
 import { feelNames } from './feel-validate.js';
 
 /** How a name refers to a decision: through an output, its id, or its literal variable. */
@@ -74,7 +75,7 @@ export function linkModels(models, cfg) {
   const byId = new Map(models.map((m) => [m.decisions[0].id, m]));
   const requires = new Map(decisions.map((d) => [d.id, new Set()]));
   const issues = new Map(models.map((m) => [m, []]));
-  if (cfg.drd?.autoLink !== false && models.length > 1) {
+  if (cfg.drd?.autoLink === true && models.length > 1) {
     const names = providers(decisions);
     for (const model of models) {
       const self = model.decisions[0];
@@ -184,13 +185,30 @@ export function requirementWarnings(models, cfg) {
   const out = [];
   for (const m of models) {
     const id = m.decisions[0].id;
-    // A requirement on an element that is not imported is reported as dropped, not here.
-    const source = (m.__requires || []).filter((x) => derived.has(x));
+    const source = m.__requires || [];
+    for (const dep of source) {
+      if (!derived.has(dep)) {
+        out.push(
+          `decision '${id}' requires '${dep}', which is missing or external — the link is lost on import`,
+        );
+        continue;
+      }
+      if (
+        cfg.platform === 'camunda8' &&
+        cfg.identity.sanitizeId &&
+        cfg.drd?.autoLink &&
+        toNcNameId(dep, { upper: cfg.identity.idCase === 'upper' }) !== dep
+      ) {
+        out.push(
+          `the id '${dep}' changes on conversion and may break references in '${id}' — set identity.sanitizeId to false to preserve valid DMN ids`,
+        );
+      }
+    }
     const now = derived.get(id) || [];
-    for (const dep of source.filter((x) => !now.includes(x)))
+    for (const dep of source.filter((x) => derived.has(x) && !now.includes(x)))
       out.push(
         cfg.drd?.autoLink === false
-          ? `decision '${id}' requires '${dep}' in the DMN, but drd.autoLink is off — the link is lost when the template is converted`
+          ? `decision '${id}' requires '${dep}' in the DMN, but drd.autoLink is off — the link is lost unless you enable drd.autoLink before conversion`
           : `decision '${id}' requires '${dep}' in the DMN, but none of its inputs refers to the result of '${dep}' by name — the link is lost when the template is converted`,
       );
     for (const dep of now.filter((x) => !source.includes(x)))

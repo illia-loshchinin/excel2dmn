@@ -136,7 +136,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Decision requirements (§3.7): a decision whose input refers to another sheet's result (its
   // output name, decision id or expression variable) requires it, and linked sheets are written
   // as one DRD file. false → every sheet is its own file, with no requirements.
-  drd: { autoLink: true },
+  drd: { autoLink: false },
 });
 
 function isObject(v) {
@@ -287,6 +287,17 @@ export function loadConfig({
   }
   const merged = deepMerge(deepMerge(DEFAULT_CONFIG, fileConfig), overrides);
   assertValidConfig(merged, fromFile ? path : null);
+  // Header cells must not overwrite each other or the first business rule on import.
+  const occupied = new Map([[0, 'marker row']]);
+  for (const [key, row] of Object.entries(merged.header)) {
+    if (!Object.hasOwn(DEFAULT_CONFIG.header, key) || !key.endsWith('Offset') || row == null)
+      continue;
+    if (occupied.has(row))
+      throw new Error(`Invalid config: header.${key} overlaps ${occupied.get(row)}`);
+    if (row >= merged.rules.startOffset)
+      throw new Error(`Invalid config: header.${key} must precede rules.startOffset`);
+    occupied.set(row, `header.${key}`);
+  }
   if (merged.sheet.match === 'regex') {
     try {
       new RegExp(merged.sheet.value, 'i');

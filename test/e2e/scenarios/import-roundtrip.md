@@ -952,6 +952,8 @@ D-LITERAL's `Greeting` decision followed by D-MULTI's `Eligibility` decision (ta
 
 ### IMPORT-097 — a multi-decision workbook converts back to one DRD file
 
+Set `drd.autoLink: true` for re-conversion here and in IMPORT-100.
+
 - **Given** IMPORT-096's workbook.
 - **When** convert `--out-dir out2`.
 - **Then** exit `0`; `listFiles(out2)` = `['OFFER.dmn']`: `Offer`'s input `eligible` is the

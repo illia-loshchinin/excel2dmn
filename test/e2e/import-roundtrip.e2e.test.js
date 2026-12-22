@@ -1812,6 +1812,7 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
     it('IMPORT-097 a multi-decision workbook converts back to one DRD file', async () => {
       writeDmn('drd.dmn', multiDmn());
       await importOk('drd.dmn');
+      writeJson('excel2dmn.config.json', { drd: { autoLink: true } });
       convertOk('drd.xlsx', 'out2');
       expect(listFiles(p('out2'))).toEqual(['OFFER.dmn']);
       const xml = readText(p('out2', 'OFFER.dmn'));
@@ -1859,6 +1860,7 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       expect(names).toHaveLength(2);
       expect(new Set(names).size).toBe(2);
       for (const n of names) expect(n).toContain('DMN');
+      writeJson('excel2dmn.config.json', { drd: { autoLink: true } });
       convertOk('drd.xlsx', 'out2');
       expect(listFiles(p('out2'))).toEqual(['OFFER.dmn']);
     });

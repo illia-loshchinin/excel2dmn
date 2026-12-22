@@ -259,11 +259,18 @@ export async function importDmn(dmnPath, options = {}) {
     ),
   );
   let writeCfg = cfg;
-  if (hasAllowed && cfg.header.allowedValuesOffset == null)
-    writeCfg = deepMerge(writeCfg, {
-      header: { allowedValuesOffset: 3, labelOffset: 4 },
-      rules: { startOffset: Math.max(writeCfg.rules.startOffset, 5) },
+  if (hasAllowed && cfg.header.allowedValuesOffset == null) {
+    // Insert the new row above labels, shifting any later custom header rows as a unit.
+    const insert = cfg.header.labelOffset;
+    const header = { allowedValuesOffset: insert };
+    for (const key of ['nameOffset', 'typeOffset', 'labelOffset', 'inputVariableOffset']) {
+      if (cfg.header[key] >= insert) header[key] = cfg.header[key] + 1;
+    }
+    writeCfg = deepMerge(cfg, {
+      header,
+      rules: { startOffset: cfg.rules.startOffset + 1 },
     });
+  }
   // Likewise for camunda:inputVariable: add its own row below the last header row.
   const hasInputVariable = models.some((mo) =>
     (mo.decisions[0].inputs ?? []).some((i) => i.inputVariable),

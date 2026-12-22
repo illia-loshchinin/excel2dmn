@@ -172,7 +172,7 @@ and `description` columns work as for a table; `policy`, `input`, `output` and `
 columns are an error on such a sheet, as is a second `expression` column. It becomes
 `<decision><variable name typeRef/><literalExpression><text>…</text></literalExpression></decision>`.
 
-**Linking (config `drd.autoLink`, default `true`).** Every FEEL name used in an input expression
+**Linking (config `drd.autoLink`, default `false`).** Every FEEL name used in an input expression
 or a literal expression is looked up among the other converted sheets' results — a table's output
 names and decision id, a literal's variable. A match adds an `<informationRequirement>` with
 `<requiredDecision href="#ID"/>`. Linked sheets go into **one `.dmn`** named after the decision
@@ -601,7 +601,7 @@ excel2dmn init [options]             # write a starter template workbook (§7.2)
 
 **Output channels.** stdout carries one success line per written sheet (`✓ <sheet> → <path>`), import/init/config success lines, `ℹ` hints and the analysis report. **stderr** carries everything else: errors (`error: …`, `✗ <sheet>:` blocks with `[Sheet!Cell]` problems), and **warnings**, one per line, as `⚠ <sheet>: [<Sheet!Cell>] <message>` for conversion warnings (the `[<Sheet!Cell>]` part is omitted when the warning has no cell, e.g. zero input columns) (`types.nonCamundaTypeAction: "warn"`, a table with zero input columns) or `warning: <message>` for CLI/config warnings (unknown config keys, an `init --sheet` name the converter will not select). Warnings never change the exit code; `analysis.failOn` does. Read errors for the input file name its path (`error: Cannot read <path>: it is a directory, not a file`, `error: Cannot read <path>: no such file or directory`, `error: Cannot read <path>: permission denied`).
 
-**Output filenames (one per DMN sheet).** Each `.dmn` is named from that sheet's decision id via `output.fileNameTemplate` (default `"<decisionId>.dmn"`, e.g. `SHIPPING_RATES.dmn`, `RETURNS.dmn`), written into `--out-dir`. `--out <file>` is a convenience for the single-sheet case and errors when 2+ sheets match. Files are emitted **atomically per sheet** — a validation error in sheet B does not delete sheet A's already-written output, but the process still exits non-zero and reports every failing sheet. An output path (from `--out` or `output.fileNameTemplate`) that resolves to the input workbook — also through a link — is refused for that sheet.
+**Output filenames (one per DMN sheet by default).** Each `.dmn` is named from that sheet's decision id via `output.fileNameTemplate` (default `"<decisionId>.dmn"`, e.g. `SHIPPING_RATES.dmn`, `RETURNS.dmn`), written into `--out-dir`. `--out <file>` requires a single output file, including a linked group when DRD linking is enabled. Files are emitted **atomically per sheet** — a validation error in sheet B does not delete sheet A's already-written output, but the process still exits non-zero and reports every failing sheet. An output path (from `--out` or `output.fileNameTemplate`) that resolves to the input workbook — also through a link — is refused for that sheet.
 
 ### 7.1 Config file — `excel2dmn.config.json`
 
@@ -642,7 +642,7 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
 
   // --- linked decisions (§3.7) ---
   "drd": {
-    "autoLink": true, // link sheets whose expressions use another sheet's result into one DRD file
+    "autoLink": false, // link sheets whose expressions use another sheet's result into one DRD file
   },
 
   // --- rule detection (no anchor column; driven by input/output data) ---

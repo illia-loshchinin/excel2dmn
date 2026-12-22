@@ -158,6 +158,6 @@
     "gapsMaxCombos": 100000
   },
   "drd": {
-    "autoLink": true
+    "autoLink": false
   }
 }

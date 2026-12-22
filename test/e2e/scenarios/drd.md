@@ -21,6 +21,8 @@ Test-writer notes: build workbooks with `writeWorkbook` + `decisionSheet`; run t
 
 ## Shared fixtures
 
+Enable `drd.autoLink` explicitly except when testing independent sheets.
+
 ### W-DRD — portable DRD (`menu_DMN.xlsx`)
 
 - Sheet `Season DMN`: `policy` `FIRST`, `ID` `SEASON`, input `month` (`integer`), output

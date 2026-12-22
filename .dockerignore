@@ -15,6 +15,7 @@ src/**
 !src/diagnostics.js
 !src/dmn-to-json.js
 !src/domain.js
+!src/drd.js
 !src/errors.js
 !src/excel-to-json.js
 !src/feel-validate.js

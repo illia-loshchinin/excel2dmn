@@ -44,14 +44,9 @@ const NCNAME = /^[\p{L}_][\p{L}\p{N}_.\-]*$/u;
  * an input FEEL expression (`amount * 1.2`, `date(orderDate)`) or an output name with
  * spaces is not a valid XML id, so it is sanitized (`amount_1_2`). Clashes get a suffix.
  */
-function clauseIds(d, cfg) {
-  const seen = new Set();
+function clauseIds(d, prefix, allocate) {
   const make = (text, fallback) =>
-    dedupe(
-      NCNAME.test(text) ? text : toNcNameId(text, { upper: false }) || fallback,
-      seen,
-      cfg.identity.collisionSuffix,
-    );
+    allocate(prefix + (NCNAME.test(text) ? text : toNcNameId(text, { upper: false }) || fallback));
   return {
     inputs: d.inputs.map((i, k) => make(String(i.expression ?? ''), `input_${k + 1}`)),
     outputs: d.outputs.map((o, k) => make(String(o.name ?? ''), `output_${k + 1}`)),
@@ -67,13 +62,9 @@ function toDefaultNamespace(xml) {
 }
 
 /** Build one decision-table `<decisionLogic>`; ids get `prefix` in a multi-decision file. */
-function buildTable(moddle, d, cfg, prefix) {
+function buildTable(moddle, d, cfg, prefix, allocate) {
   const isC8 = cfg.platform === 'camunda8';
-  const base = clauseIds(d, cfg);
-  const ids = {
-    inputs: base.inputs.map((id) => prefix + id),
-    outputs: base.outputs.map((id) => prefix + id),
-  };
+  const ids = clauseIds(d, prefix, allocate);
   const input = d.inputs.map((i, k) =>
     moddle.create('dmn:InputClause', {
       id: ids.inputs[k],
@@ -81,7 +72,7 @@ function buildTable(moddle, d, cfg, prefix) {
       // Camunda 7 extension; Camunda 8 has no input variable (entries use `?`).
       ...(!isC8 && i.inputVariable ? { inputVariable: i.inputVariable } : {}),
       inputExpression: moddle.create('dmn:LiteralExpression', {
-        id: `${ids.inputs[k]}_expression`,
+        id: allocate(`${ids.inputs[k]}_expression`),
         ...typeRefAttr(i.typeRef, cfg),
         text: i.expression,
       }),
@@ -105,17 +96,17 @@ function buildTable(moddle, d, cfg, prefix) {
 
   const rule = d.rules.map((r) =>
     moddle.create('dmn:DecisionRule', {
-      id: prefix + r.id,
+      id: allocate(prefix + r.id),
       ...(r.description ? { description: r.description } : {}),
       inputEntry: r.inputEntries.map((text, i) =>
         moddle.create('dmn:UnaryTests', {
-          id: `${ids.inputs[i]}_${r.seq ?? r.row}`,
+          id: allocate(`${ids.inputs[i]}_${r.seq ?? r.row}`),
           text,
         }),
       ),
       outputEntry: r.outputEntries.map((text, i) =>
         moddle.create('dmn:LiteralExpression', {
-          id: `${ids.outputs[i]}_${r.seq ?? r.row}`,
+          id: allocate(`${ids.outputs[i]}_${r.seq ?? r.row}`),
           text,
         }),
       ),
@@ -123,7 +114,7 @@ function buildTable(moddle, d, cfg, prefix) {
   );
 
   return moddle.create('dmn:DecisionTable', {
-    id: `${d.id}_decisionTable`,
+    id: allocate(`${d.id}_decisionTable`),
     preferredOrientation: 'Rule-as-Row',
     ...(d.hitPolicy && d.hitPolicy !== 'UNIQUE' ? { hitPolicy: d.hitPolicy } : {}),
     ...(d.aggregation ? { aggregation: d.aggregation } : {}),
@@ -178,6 +169,13 @@ export async function buildDmn(model, cfg) {
         },
       ]);
   const multi = decisions.length > 1;
+  // Decision ids are referenced by FEEL and must stay stable. All derived XML ids share
+  // a document-wide namespace, including rule entries, diagram elements and expressions.
+  const seen = new Set(decisions.map((d) => d.id));
+  if (seen.size !== decisions.length || seen.has(model.definitions.id))
+    throw new ConversionError([{ message: 'duplicate decision or definitions id' }]);
+  seen.add(model.definitions.id);
+  const allocate = (id) => dedupe(id, seen, cfg.identity.collisionSuffix);
 
   const elements = new Map();
   const requirements = [];
@@ -186,7 +184,7 @@ export async function buildDmn(model, cfg) {
     const lit = d.literalExpression;
     const informationRequirement = (d.requires || []).map((dep) => {
       const req = moddle.create('dmn:InformationRequirement', {
-        id: `${d.id}_requires_${dep}`,
+        id: allocate(`${d.id}_requires_${dep}`),
         requiredDecision: moddle.create('dmn:DMNElementReference', { href: `#${dep}` }),
       });
       requirements.push({ req, from: dep, to: d.id });
@@ -206,7 +204,7 @@ export async function buildDmn(model, cfg) {
         ...(lit
           ? {
               variable: moddle.create('dmn:InformationItem', {
-                id: `${d.id}_variable`,
+                id: allocate(`${d.id}_variable`),
                 name: lit.variable,
                 ...typeRefAttr(lit.typeRef, cfg),
               }),
@@ -215,10 +213,10 @@ export async function buildDmn(model, cfg) {
         ...(informationRequirement.length ? { informationRequirement } : {}),
         decisionLogic: lit
           ? moddle.create('dmn:LiteralExpression', {
-              id: `${d.id}_literalExpression`,
+              id: allocate(`${d.id}_literalExpression`),
               text: lit.text,
             })
-          : buildTable(moddle, d, cfg, prefix),
+          : buildTable(moddle, d, cfg, prefix, allocate),
       }),
     );
   }
@@ -227,7 +225,7 @@ export async function buildDmn(model, cfg) {
   const shapes = decisions.map((d) => {
     const { x, y, width, height } = pos.get(d.id);
     return moddle.create('dmndi:DMNShape', {
-      id: `DMNShape_${d.id}`,
+      id: allocate(`DMNShape_${d.id}`),
       dmnElementRef: elements.get(d.id),
       isCollapsed: false,
       bounds: moddle.create('dc:Bounds', { x, y, width, height }),
@@ -237,7 +235,7 @@ export async function buildDmn(model, cfg) {
     const a = pos.get(from);
     const b = pos.get(to);
     return moddle.create('dmndi:DMNEdge', {
-      id: `DMNEdge_${req.id}`,
+      id: allocate(`DMNEdge_${req.id}`),
       dmnElementRef: req,
       waypoint: [
         moddle.create('dc:Point', { x: a.x + a.width / 2, y: a.y }),
@@ -249,7 +247,7 @@ export async function buildDmn(model, cfg) {
   const dmnDI = moddle.create('dmndi:DMNDI', {
     diagrams: [
       moddle.create('dmndi:DMNDiagram', {
-        id: `DMNDiagram_${diagramId}`,
+        id: allocate(`DMNDiagram_${diagramId}`),
         diagramElements: [...shapes, ...edges],
       }),
     ],

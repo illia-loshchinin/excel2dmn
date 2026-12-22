@@ -20,7 +20,10 @@ const MODEL_SCHEMA = JSON.parse(
 );
 
 let tmp;
-beforeEach(() => (tmp = tempDir('e2d-drd-')));
+beforeEach(() => {
+  tmp = tempDir('e2d-drd-');
+  writeFileSync(p('excel2dmn.config.json'), JSON.stringify({ drd: { autoLink: true } }));
+});
 afterEach(() => tmp.cleanup());
 
 const p = (...parts) => join(tmp.dir, ...parts);
@@ -301,6 +304,7 @@ describe('DRD — literal sheet errors', () => {
     ['not a FEEL name', { name: '1abc' }, /Gross DMN!C2[^\n]*not a FEEL name/],
     ['missing typeRef', { type: null }, /Gross DMN!C3[^\n]*missing typeRef/],
     ['no FEEL text', { text: null }, /Gross DMN!C5[^\n]*has no FEEL text/],
+    ['wildcard in a literal expression', { text: '-' }, /Gross DMN!C5[^\n]*invalid FEEL/],
     ['invalid FEEL', { text: 'amount *' }, /Gross DMN!C5[^\n]*expression 'gross'/],
     [
       'second expression column',
@@ -391,5 +395,45 @@ describe('DRD — import', () => {
     const r = cli(['import', 'c8.dmn']);
     expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).toMatch(/write 'A'[^\n]*converting the template fails/);
+  });
+});
+
+describe('safe DRD migration', () => {
+  it('preserves independent files with the default configuration', async () => {
+    writeFileSync(p('excel2dmn.config.json'), '{}');
+    await convertOk(await book(wDrd()));
+    expect(listFiles(p('out'))).toEqual(['DISH.dmn', 'GROSS.dmn', 'OTHER.dmn', 'SEASON.dmn']);
+  });
+  it('warns when an external or missing decision cannot be restored', () => {
+    writeFileSync(
+      p('missing.dmn'),
+      DMN_HEAD() + table('B', { input: 'x', output: 'y', requires: ['A'] }) + '</definitions>',
+    );
+    const r = cli(['import', 'missing.dmn']);
+    expect(r.code, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/requires 'A'.*missing or external/);
+  });
+  it('warns before id normalization breaks C8 links and preserves ids on request', async () => {
+    writeFileSync(
+      p('case.dmn'),
+      DMN_HEAD(' modeler:executionPlatform="Camunda Cloud"') +
+        table('priceDecision', { input: 'x', output: 'net' }) +
+        table('B', { input: 'priceDecision', output: 'y', requires: ['priceDecision'] }) +
+        '</definitions>',
+    );
+    const imp = cli(['import', 'case.dmn']);
+    expect(imp.code, imp.stderr).toBe(0);
+    expect(imp.stderr).toMatch(/priceDecision.*identity.sanitizeId/);
+    writeFileSync(
+      p('excel2dmn.config.json'),
+      JSON.stringify({
+        platform: 'camunda8',
+        drd: { autoLink: true },
+        identity: { sanitizeId: false },
+      }),
+    );
+    await convertOk('case.xlsx');
+    const ds = decisionsOf(await parseDmn(readText(p('out', 'B.dmn'))));
+    expect(reqs(ds[1])).toEqual(['#priceDecision']);
   });
 });
