@@ -30,8 +30,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: false
           node-version: ${{ matrix.node }}
       # Drop the committed lockfile and resolve from package.json alone, as a fresh install would.
       # The new lockfile also makes `npm audit` below check what was installed, not the old pins.
@@ -61,12 +62,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
+          package-manager-cache: false
           node-version: 24
       - name: Raise every dependency to its newest major
         run: |
-          npx --yes npm-check-updates@23.1.1 --upgrade --target latest
+          npx --yes --ignore-scripts npm-check-updates@23.1.1 --upgrade --target latest
           {
             echo '### Upgrades tried'
             echo '```diff'
@@ -76,12 +78,15 @@ jobs:
       # Fresh lockfile, so `npm audit` below checks what was installed.
       - run: rm package-lock.json && npm install --ignore-scripts
       - run: npm run lint
+      - run: npm run format:check
       - run: npm test
       - run: node bin/excel2dmn.js definitions/shipping_rates_DMN.xlsx --out-dir dist --validate-only
       - run: npm run licenses:check
       - run: npm audit --omit=dev --audit-level=high
 
   report:
+    timeout-minutes: 5
+    concurrency: nightly-dependency-report
     needs: [latest-in-range, latest-majors]
     if: always() && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
@@ -103,7 +108,7 @@ jobs:
           - latest major versions (weekly): **${MAJORS}**
 
           Run: ${RUN_URL}"
-          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          existing=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq '[.[] | select(.title == "Nightly: dependency check failed")] | first | .number // empty')
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body "$body"
           else
