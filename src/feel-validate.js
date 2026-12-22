@@ -28,7 +28,8 @@ const PUNCTUATION = new Set(['CompareOp', '[', ']', '(', ')', '..']);
 
 function children(node) {
   const out = [];
-  for (let c = node.firstChild; c; c = c.nextSibling) out.push(c);
+  for (let c = node.firstChild; c; c = c.nextSibling)
+    if (c.name !== 'BlockComment' && c.name !== 'LineComment') out.push(c);
   return out;
 }
 
@@ -66,7 +67,7 @@ function topItems(tree, unit) {
   if (!tests) return children(root).filter((c) => c.name !== 'Wildcard');
   return children(tests)
     .filter((c) => c.name === 'PositiveUnaryTest')
-    .map((c) => c.firstChild)
+    .map((c) => children(c)[0])
     .filter(Boolean);
 }
 
@@ -101,7 +102,7 @@ const MESSAGES = {
  * only known at run time, so they are checked for syntax only.
  * @returns {string|null} an error message, or null when valid.
  */
-export function validateEntry(text, typeRef, unit, cfg) {
+export function validateEntry(text, typeRef, unit, cfg, { literalDecision = false } = {}) {
   if (text === '' || (unit === 'unary' && text === '-')) return null; // wildcard / irrelevant
   const syntaxOnly = new Set(cfg.types.syntaxOnly);
   const isAny = isAnyType(typeRef, cfg);
@@ -117,7 +118,8 @@ export function validateEntry(text, typeRef, unit, cfg) {
     const item = classify(node);
     const itemText = text.slice(node.from, node.to);
     if (item.kind === 'name') {
-      if (family !== 'number' || !allowExpressions) return msg.name(itemText, typeRef);
+      if (!allowExpressions || (family !== 'number' && !literalDecision))
+        return msg.name(itemText, typeRef);
     } else if (item.kind === 'literal') {
       if (item.literals.some((k) => k !== family && k !== 'null'))
         return msg.literal(itemText, typeRef);
@@ -166,6 +168,8 @@ function freeVariables(text, unit) {
       ? new Set(scope)
       : scope;
     for (const child of children(node)) {
+      // A function name is not a scalar decision result. Its arguments can still be dependencies.
+      if (node.name === 'FunctionInvocation' && child.name === 'VariableName') continue;
       if (child.name === 'InExpressions') {
         for (const binding of child.getChildren('InExpression')) {
           visit(binding, local);
@@ -197,7 +201,6 @@ export function feelRefs(text, unit) {
   const refs = [];
   for (const node of freeVariables(text, unit)) {
     const parent = node.parent;
-    if (parent?.name === 'FunctionInvocation' && parent.firstChild?.from === node.from) continue;
     let member = null;
     if (parent?.name === 'PathExpression' && parent.firstChild?.from === node.from) {
       const pn = parent.getChild('PathName');

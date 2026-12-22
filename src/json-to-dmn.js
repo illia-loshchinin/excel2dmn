@@ -2,6 +2,7 @@
 import { DmnModdle } from 'dmn-moddle';
 import { camundaModdleDescriptor, modelerModdleDescriptor } from './camunda-moddle.js';
 import { isAnyType, C8_UNSUPPORTED_HIT_POLICIES } from './config.js';
+import { findCycles } from './drd.js';
 import { ConversionError } from './errors.js';
 import { toNcNameId, dedupe } from './ids.js';
 
@@ -174,6 +175,20 @@ export async function buildDmn(model, cfg) {
   const seen = new Set(decisions.map((d) => d.id));
   if (seen.size !== decisions.length || seen.has(model.definitions.id))
     throw new ConversionError([{ message: 'duplicate decision or definitions id' }]);
+  const graph = new Map();
+  for (const { id, requires = [] } of decisions) {
+    const deps = new Set(requires);
+    if (deps.size !== requires.length)
+      throw new ConversionError([{ message: `duplicate requirement for '${id}'` }]);
+    for (const dep of deps)
+      if (!seen.has(dep))
+        throw new ConversionError([
+          { message: `decision '${id}' requires missing decision '${dep}'` },
+        ]);
+    graph.set(id, deps);
+  }
+  if (findCycles(graph).length)
+    throw new ConversionError([{ message: 'decision requirement cycle' }]);
   seen.add(model.definitions.id);
   const allocate = (id) => dedupe(id, seen, cfg.identity.collisionSuffix);
 

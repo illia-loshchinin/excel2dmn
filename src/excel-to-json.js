@@ -5,6 +5,7 @@ import { toNcNameId, cellRef, dedupe } from './ids.js';
 import { ProblemCollector, readError } from './errors.js';
 import {
   createEntryValidator,
+  validateEntry,
   stringOutputShape,
   analyzeFeel,
   isFeelName,
@@ -157,7 +158,6 @@ export function parseSheet(ws, cfg) {
       m,
       problems,
       warnings,
-      check,
       expressionCols,
       tableCols: [...inputs, ...outputs, ...annotationCols, ...(policyCol ? [policyCol] : [])],
       idCol,
@@ -431,7 +431,7 @@ function withLocations(model, locations) {
  * expression on the first rule row. It cannot be mixed with decision-table columns.
  */
 function parseLiteralSheet(ws, cfg, ctx) {
-  const { M, m, problems, warnings, check, expressionCols, tableCols, idCol, nameCol } = ctx;
+  const { M, m, problems, warnings, expressionCols, tableCols, idCol, nameCol } = ctx;
   const col = expressionCols[0];
   for (const extra of expressionCols.slice(1))
     problems.add(
@@ -466,7 +466,7 @@ function parseLiteralSheet(ws, cfg, ctx) {
   }
   if (!text) problems.add(`expression '${col.name}' has no FEEL text (row ${textRow})`, textLoc);
   else if (col.typeRef) {
-    const err = check(text, col.typeRef, 'expression');
+    const err = validateEntry(text, col.typeRef, 'expression', cfg, { literalDecision: true });
     if (err) problems.add(`expression '${col.name}': ${err}`, textLoc);
   }
   problems.throwIfAny(`Cannot convert sheet "${ws.name}":`);

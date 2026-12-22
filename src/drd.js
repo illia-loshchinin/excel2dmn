@@ -179,7 +179,7 @@ export function linkModels(models, cfg) {
 }
 
 /** Every cycle of the requirement graph, each as a list of decision ids (deterministic). */
-function findCycles(requires) {
+export function findCycles(requires) {
   const cycles = [];
   const state = new Map(); // 1 = on stack, 2 = done
   const stack = [];
