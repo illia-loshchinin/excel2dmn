@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -26,12 +26,11 @@ const cellText = fc
 // A FEEL string literal holding arbitrary text, escaped the FEEL way.
 const feelString = cellText.map((s) => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`);
 
-async function baseModel() {
-  const [model] = await dmnToModels(golden, cfg);
-  return model;
-}
+// Parse the immutable fixture once. Each generated case gets a fresh model to mutate.
+const [baseline] = await dmnToModels(golden, cfg);
 
-describe('DMN round-trip properties', () => {
+// Each property serializes and parses 100 real DMN documents on shared CI runners.
+describe('DMN round-trip properties', { timeout: 20_000 }, () => {
   it('keeps rule descriptions and labels verbatim', async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -39,7 +38,7 @@ describe('DMN round-trip properties', () => {
         cellText,
         cellText,
         async (descriptions, inputLabel, outputLabel) => {
-          const model = await baseModel();
+          const model = structuredClone(baseline);
           const d = model.decisions[0];
           d.rules.forEach((r, i) => (r.description = descriptions[i % descriptions.length]));
           d.inputs[0].label = inputLabel;
@@ -61,7 +60,7 @@ describe('DMN round-trip properties', () => {
       fc.asyncProperty(
         fc.array(feelString, { minLength: 2, maxLength: 2 }),
         async ([region, method]) => {
-          const model = await baseModel();
+          const model = structuredClone(baseline);
           const d = model.decisions[0];
           d.rules[0].inputEntries[1] = region; // Region (string input)
           d.rules[0].outputEntries[0] = method; // shippingMethod (string output)
