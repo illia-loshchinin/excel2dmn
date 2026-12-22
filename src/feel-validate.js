@@ -140,11 +140,16 @@ export function isFeelName(text) {
 
 /** The variable names an entry refers to (`amt > 10` → {'amt'}). Empty on a syntax error. */
 export function feelNames(text, unit) {
-  return new Set(freeVariables(text, unit).map((n) => text.slice(n.from, n.to)));
+  return new Set(
+    freeVariables(text, unit)
+      .filter((n) => !n.call)
+      .map((n) => text.slice(n.node.from, n.node.to)),
+  );
 }
 
 /**
- * The free `VariableName` nodes of a FEEL text (empty when it does not parse). Scope is
+ * The free `VariableName` nodes of a FEEL text, each as `{node, call}` where `call` marks the
+ * name of an invoked function (empty when the text does not parse). Scope is
  * lexical: a local iterator, function parameter or context field must never create a
  * dependency on an unrelated decision with the same name.
  */
@@ -155,7 +160,7 @@ function freeVariables(text, unit) {
   const value = (node) => text.slice(node.from, node.to);
   function visit(node, scope) {
     if (node.name === 'VariableName') {
-      if (!scope.has(value(node))) found.push(node);
+      if (!scope.has(value(node))) found.push({ node, call: false });
       return;
     }
     const local = [
@@ -168,8 +173,12 @@ function freeVariables(text, unit) {
       ? new Set(scope)
       : scope;
     for (const child of children(node)) {
-      // A function name is not a scalar decision result. Its arguments can still be dependencies.
-      if (node.name === 'FunctionInvocation' && child.name === 'VariableName') continue;
+      // A function name is not a scalar decision result (it is marked, see feelRefs). Its
+      // arguments can still be dependencies.
+      if (node.name === 'FunctionInvocation' && child.name === 'VariableName') {
+        if (!local.has(value(child))) found.push({ node: child, call: true });
+        continue;
+      }
       if (child.name === 'InExpressions') {
         for (const binding of child.getChildren('InExpression')) {
           visit(binding, local);
@@ -193,20 +202,22 @@ function freeVariables(text, unit) {
 /**
  * The variable references of a FEEL text, with positions, for linking and rewriting (§3.7):
  * each free path head (`SEASON` in `SEASON.season > 3`) with the member that follows it, if
- * any. Function names (`f` in `f(x)`) and local names are not references. Empty when the text
- * does not parse.
- * @returns {Array<{name:string, from:number, to:number, member: null | {name:string, to:number}}>}
+ * any. An invoked function's name (`f` in `f(x)`) is marked `call`: it refers to a decision only
+ * when a literal decision's result is that function. Local names are not references. Empty when
+ * the text does not parse.
+ * @returns {Array<{name:string, from:number, to:number, call:boolean,
+ *   member: null | {name:string, to:number}}>}
  */
 export function feelRefs(text, unit) {
   const refs = [];
-  for (const node of freeVariables(text, unit)) {
+  for (const { node, call } of freeVariables(text, unit)) {
     const parent = node.parent;
     let member = null;
     if (parent?.name === 'PathExpression' && parent.firstChild?.from === node.from) {
       const pn = parent.getChild('PathName');
       if (pn) member = { name: text.slice(pn.from, pn.to), to: pn.to };
     }
-    refs.push({ name: text.slice(node.from, node.to), from: node.from, to: node.to, member });
+    refs.push({ name: text.slice(node.from, node.to), from: node.from, to: node.to, member, call });
   }
   return refs;
 }

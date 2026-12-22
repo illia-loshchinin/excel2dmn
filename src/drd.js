@@ -53,6 +53,11 @@ function resolve(ref, entries, platform) {
   const d = entries[0].decision;
   const lit = d.literalExpression;
   if (lit) {
+    // Verified on Camunda 7.22: the function arrives, but invoking it gives null.
+    if (ref.call && ref.name === lit.variable && platform !== 'camunda8')
+      return {
+        error: `calls '${lit.variable}', the function that decision '${d.id}' returns, which Camunda 7 cannot do (the call gives null) — compute the value in '${d.id}' instead`,
+      };
     if (ref.name === lit.variable) return { c7: { text: lit.variable, to: ref.to } };
     return {
       error: `refers to the literal decision '${d.id}' by its id — its result is the variable '${lit.variable}': write '${lit.variable}'`,
@@ -111,8 +116,19 @@ export function linkModels(models, cfg) {
       for (const ref of references(model)) {
         const edits = [];
         for (const r of feelRefs(ref.text, 'expression')) {
-          const found = (names.get(r.name) || []).filter((p) => p.decision !== self);
-          const targets = [...new Set(found.map((p) => p.decision))];
+          let found = (names.get(r.name) || []).filter((p) => p.decision !== self);
+          // `f(x)` uses another decision only when a literal decision's result is the function
+          // `f`; built-in functions and table outputs are not linked.
+          if (r.call) found = found.filter((p) => p.via === 'variable');
+          let targets = [...new Set(found.map((p) => p.decision))];
+          // In the workbook convention an output name is never a valid reference, so when an id
+          // or a literal variable also matches, that one is meant (the rest is no rival).
+          const valid = found.filter((p) => p.via !== 'output');
+          const validTargets = [...new Set(valid.map((p) => p.decision))];
+          if (targets.length > 1 && validTargets.length === 1) {
+            found = valid;
+            targets = validTargets;
+          }
           if (!targets.length) continue;
           if (targets.length > 1) {
             issues.get(model).push({

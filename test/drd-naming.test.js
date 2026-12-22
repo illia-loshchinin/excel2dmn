@@ -54,12 +54,13 @@ async function run(sheets, platform = 'camunda7', extra = {}) {
 }
 
 describe('feelRefs / spliceText', () => {
-  it('finds free path heads with their member and skips function names and locals', () => {
+  it('finds free path heads with their member, marks calls and skips locals', () => {
     const refs = feelRefs('for x in xs return x + PAIR.a + f(SEASON)', 'expression');
-    expect(refs.map((r) => [r.name, r.member?.name ?? null])).toEqual([
-      ['xs', null],
-      ['PAIR', 'a'],
-      ['SEASON', null],
+    expect(refs.map((r) => [r.name, r.member?.name ?? null, r.call])).toEqual([
+      ['xs', null, false],
+      ['PAIR', 'a', false],
+      ['f', null, true],
+      ['SEASON', null, false],
     ]);
     expect(feelRefs('a +', 'expression')).toEqual([]);
     expect([...feelNames('{ k: 1, v: k + z }', 'expression')]).toEqual(['z']);
@@ -132,14 +133,55 @@ describe('linking and the Camunda 7 rewrite', () => {
     expect((await run(collide, 'camunda8')).errors).toBe('');
 
     const ambiguous = {
-      'A DMN': table('A', ['x'], ['B']),
-      'B DMN': table('B', ['x'], ['y']),
-      'S DMN': table('S', ['B'], ['ok']),
+      'A DMN': table('A', ['x'], ['score']),
+      'B DMN': table('B', ['x'], ['score']),
+      'S DMN': table('S', ['score'], ['ok']),
     };
     expect((await run(ambiguous)).errors).toMatch(/names more than one decision/);
+    const twoValid = {
+      'A DMN': table('A', ['x'], ['a']),
+      'B DMN': literal('B', 'A', 'x + 1'),
+      'S DMN': table('S', ['A'], ['ok']),
+    };
+    expect((await run(twoValid)).errors).toMatch(/names more than one decision \('A', 'B'\)/);
 
     const cycle = { 'A DMN': table('A', ['B'], ['a']), 'B DMN': table('B', ['A'], ['b']) };
     expect((await run(cycle)).errors).toMatch(/requirement cycle/);
+  });
+
+  it('prefers the id over an equal output name of another decision', async () => {
+    const r = await run({
+      'Price DMN': table('PRICE', ['k'], ['net']),
+      'Other DMN': table('OTHER', ['k'], ['PRICE']),
+      'Use DMN': table('USE', ['PRICE'], ['r']),
+    });
+    expect(r.errors).toBe('');
+    expect(r.texts('USE.dmn')).toContain('net');
+    expect(r.xml('USE.dmn')).not.toContain('requiredDecision href="#OTHER"');
+  });
+
+  it('links a call of a function-valued literal decision, never of a built-in', async () => {
+    const fn = decisionSheet(
+      [
+        { marker: 'ID', name: 'DISCOUNT' },
+        { marker: 'expression', name: 'discountFn', type: 'Any' },
+      ],
+      [[null, 'function(x) x * 0.9']],
+    );
+    const sheets = { 'Discount DMN': fn, 'Use DMN': table('USE', ['floor(discountFn(k))'], ['r']) };
+    expect((await run(sheets)).errors).toMatch(/calls 'discountFn'[^\n]*Camunda 7 cannot do/);
+    const r = await run(sheets, 'camunda8');
+    expect(r.errors).toBe('');
+    expect(r.xml('USE.dmn')).toContain('requiredDecision href="#DISCOUNT"');
+    expect(r.texts('USE.dmn')).toContain('floor(discountFn(k))');
+    const local = await run({
+      'Discount DMN': fn,
+      'Use DMN': table('USE', ['(function(discountFn) discountFn(k))(abs)'], ['r']),
+    });
+    expect(local.results.map((x) => x.path.split('/').pop()).sort()).toEqual([
+      'DISCOUNT.dmn',
+      'USE.dmn',
+    ]);
   });
 
   it('keeps one file per sheet when linking is off', async () => {
@@ -199,6 +241,17 @@ describe('import writes references the workbook way', () => {
     );
     expect(r.warnings).toEqual([]);
     expect(r.inputRow('B')).toContain('PRICE + 1');
+  });
+
+  it('keeps a typeRef declared on the literal expression itself', async () => {
+    const r = await imported(
+      HEAD() +
+        `<decision id="G" name="G"><variable id="v" name="g"/><literalExpression id="le" typeRef="double"><text>1.5</text></literalExpression></decision>` +
+        '</definitions>',
+    );
+    const [rows] = Object.values(await readWorkbook(r.path));
+    const c = rows[0].indexOf('expression');
+    expect(rows[2][c]).toBe('double');
   });
 
   it('warns about a requirement it cannot restore', async () => {

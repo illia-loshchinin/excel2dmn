@@ -200,8 +200,11 @@ naming what to write: a Camunda 7 name (a single-output table's output name, a b
 of a multi-output table), `ID.x` where the table has no output `x`, `ID.o` for a single-output
 table, a bare multi-output `ID` on Camunda 7 (it cannot provide all outputs at once), two
 decisions required by the same decision whose Camunda 7 names coincide, a name that is the result
-of more than one decision, and a requirement cycle. A failing link fails every sheet of that
-DRD. If a sheet cannot be parsed, its result names are unknown. When linking is enabled,
+of more than one decision (an output name is no rival to an id or literal variable, which the
+convention means), and a requirement cycle. A function call `f(x)` refers to another decision
+only when `f` is a literal decision's variable (the decision returns a function); that works on
+Camunda 8 and is an error on Camunda 7, whose engine evaluates such a call to `null`. A failing
+link fails every sheet of that DRD. If a sheet cannot be parsed, its result names are unknown. When linking is enabled,
 conversion withholds all selected sheets until parsing succeeds.
 
 **Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the

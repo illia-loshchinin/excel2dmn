@@ -105,7 +105,7 @@ describe('conversion through the public API', () => {
     'preserves dependencies after import on %s',
     async (platform) => {
       const entries = await roundTripEntries(tmp.dir, platform);
-      expect(entries).toHaveLength(6);
+      expect(entries).toHaveLength(platform === 'camunda8' ? 8 : 6);
       for (const entry of entries) {
         const defs = await parseDmn(readFileSync(entry.dmn, 'utf8'));
         const decision = defs.drgElement.find((d) => d.id === entry.cases[0].decision);
@@ -117,6 +117,10 @@ describe('conversion through the public API', () => {
           expect(defs.drgElement.find((d) => d.id === 'GROSS').decisionLogic.text).toBe(
             'net * 1.25',
           );
+        } else if (decision.id === 'PAY') {
+          expect(decision.informationRequirement.map((r) => r.requiredDecision.href)).toEqual([
+            '#DISCOUNT',
+          ]);
         } else if (decision.id === 'CHECK') {
           expect(decision.informationRequirement.map((r) => r.requiredDecision.href)).toEqual([
             '#LIMITS',

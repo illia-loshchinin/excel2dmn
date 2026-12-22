@@ -307,7 +307,9 @@ to write instead: a Camunda 7 name in the workbook (`season` for a single-output
 instead of `PAIR.a`), an output the table does not have, a bare `PAIR` for a table with several
 outputs on Camunda 7 (it cannot provide all outputs at once), two required decisions whose
 Camunda 7 names collide (`A + B`, both with output `score`), a name two decisions provide and a
-cycle. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
+cycle. A literal decision may return a function (`function(x) x * 0.9`); calling it
+(`discountFn(amount)`) links the two on Camunda 8, and is an error on Camunda 7, whose engine
+passes the function on but evaluates its call to `null`. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
 
 ---
 

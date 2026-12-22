@@ -141,7 +141,9 @@ function requiredIds(dec) {
 /** A literal-expression decision (§3.7) as an intermediate model. */
 function literalModel(dec, defs, cfg) {
   const v = dec.variable || {};
-  const typeRef = !v.typeRef || isAnyType(v.typeRef, cfg) ? cfg.types.anyKeyword : v.typeRef;
+  // The variable's typeRef wins; a typeRef on <literalExpression> itself is the fallback.
+  const declared = v.typeRef || dec.decisionLogic?.typeRef;
+  const typeRef = !declared || isAnyType(declared, cfg) ? cfg.types.anyKeyword : declared;
   const name = dec.name || dec.id;
   return {
     definitions: {

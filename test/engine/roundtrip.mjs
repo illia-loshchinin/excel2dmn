@@ -90,6 +90,37 @@ const limits = {
   ],
 };
 
+// A literal decision whose result is a function: calling it links the two decisions (§3.7).
+const discount = {
+  id: 'PAY',
+  overrides: { drd: { autoLink: true } },
+  sheets: {
+    'Discount DMN': decisionSheet(
+      [
+        { marker: 'id', name: 'DISCOUNT' },
+        { marker: 'expression', name: 'discountFn', type: 'Any' },
+      ],
+      [[null, 'function(x) x * 0.5']],
+    ),
+    'Pay DMN': decisionSheet(
+      [
+        { marker: 'policy', name: 'FIRST' },
+        { marker: 'id', name: 'PAY' },
+        { marker: 'input', name: 'discountFn(amount)', type: 'double' },
+        { marker: 'output', name: 'result', type: 'string' },
+      ],
+      [
+        [null, null, '> 10', '"big"'],
+        [null, null, '-', '"small"'],
+      ],
+    ),
+  },
+  cases: [
+    { name: 'function-valued literal, above', input: { amount: 30 }, result: 'big' },
+    { name: 'function-valued literal, below', input: { amount: 10 }, result: 'small' },
+  ],
+};
+
 function feel(platform) {
   // Camunda 7 binds the computed input to a named variable. Zeebe uses the FEEL placeholder.
   const c7 = platform === 'camunda7';
@@ -122,7 +153,13 @@ function feel(platform) {
 
 export async function roundTripEntries(dir, platform) {
   const entries = [];
-  for (const { id, sheets, overrides, cases } of [shipping, limits, feel(platform)]) {
+  for (const { id, sheets, overrides, cases } of [
+    shipping,
+    limits,
+    // Camunda 7 cannot call a function another decision returns: the converter refuses it there.
+    ...(platform === 'camunda8' ? [discount] : []),
+    feel(platform),
+  ]) {
     const config = loadConfig({ cwd: dir, overrides: { platform, ...overrides } });
     const workbook = await writeWorkbook(join(dir, `${id}.xlsx`), sheets);
     const add = async (path, cfg, stage) => {
