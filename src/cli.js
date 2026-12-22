@@ -1,6 +1,6 @@
 // Command-line interface. Spec §7.
 import { Command, Option } from 'commander';
-import { resolve } from 'node:path';
+import { dirname, normalize, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
@@ -37,20 +37,31 @@ function writeDiagnostics(target, inputPath, state, opts) {
   try {
     // Same file, not just the same string: a symlink or hard link to the workbook would destroy it.
     if (sameFile(target, inputPath)) throw new Error('refusing to overwrite the input workbook');
-    // Local locations that error messages may quote; the bundle shows labels instead.
+    const configPath = opts.config ?? 'excel2dmn.config.json';
+    if (sameFile(target, configPath)) throw new Error('refusing to overwrite the config');
+    if (opts.out && sameFile(target, opts.out)) throw new Error('refusing to overwrite the output');
+
+    // Node and the converter can report the supplied, normalized or absolute spelling.
     const paths = [
       [inputPath, '<input>'],
-      [opts.config && resolve(opts.config), '<config>'],
-      [opts.outDir && resolve(opts.outDir), '<out-dir>'],
-      [opts.out && resolve(opts.out), '<out>'],
+      [configPath, '<config>'],
+      [opts.outDir ?? state.config?.output.outDir, '<out-dir>'],
+      [opts.out, '<out>'],
+      [dirname(inputPath), '<input-dir>'],
       [process.cwd(), '<cwd>'],
       [homedir(), '<home>'],
-    ].filter(([p]) => p);
+    ]
+      .filter(([p]) => p)
+      .flatMap(([p, label]) =>
+        [...new Set([p, normalize(p), resolve(p)])].map((path) => [path, label]),
+      );
     const bundle = buildDiagnostics({ version, options: opts, paths, ...state });
-    writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+    // The exclusive open protects existing files and dangling links even after the checks above.
+    writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
     console.error(`diagnostics written to ${target} — review it before sharing`);
   } catch (err) {
-    console.error(`warning: could not write diagnostics: ${err.message}`);
+    const reason = err.code === 'EEXIST' ? 'target already exists, choose a new file' : err.message;
+    console.error(`warning: could not write diagnostics: ${reason}`);
   }
 }
 
@@ -243,7 +254,7 @@ export function buildProgram() {
     .option('--no-pretty', 'disable XML pretty-printing')
     .option(
       '--diagnostics <file>',
-      'write a local JSON bundle for bug reports (nothing is sent anywhere)',
+      'create a new local JSON file for bug reports (never overwrites an existing file)',
     )
     .action(convertAction);
 

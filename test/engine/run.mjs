@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { convert, loadConfig } from '../../src/index.js';
 import { decisionSheet, writeWorkbook } from '../e2e/helpers.js';
+import { engineFailure } from './result.mjs';
 import { scenarios, camunda8Output } from './scenarios.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -107,9 +108,8 @@ try {
 
     const manifestPath = join(work, `${platform}.manifest.json`);
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
-    console.log(
-      `\n== ${platform}: ${manifest.reduce((n, m) => n + m.cases.length, 0)} cases in ${manifest.length} files`,
-    );
+    const expected = manifest.reduce((n, m) => n + m.cases.length, 0);
+    console.log(`\n== ${platform}: ${expected} cases in ${manifest.length} files`);
     const mvn = spawnSync(
       'mvn',
       [
@@ -126,15 +126,10 @@ try {
         encoding: 'utf8',
       },
     );
-    process.stdout.write(mvn.stdout);
-    // Maven fails on a build problem. The harness ends with "done N cases, F failure(s)": without
-    // that line (it crashed) or with a different case count, the run did not evaluate what it should.
-    const done = /^done (\d+) cases, (\d+) failure\(s\)$/m.exec(mvn.stdout);
-    const expected = manifest.reduce((n, m) => n + m.cases.length, 0);
-    if (mvn.status !== 0 || !done || Number(done[1]) !== expected || Number(done[2]) > 0) {
-      console.error(
-        done ? `${platform}: ${done[2]} failure(s)` : `${platform}: the harness did not finish`,
-      );
+    if (mvn.stdout) process.stdout.write(mvn.stdout);
+    const failure = engineFailure(mvn, expected);
+    if (failure) {
+      console.error(`${platform}: ${failure}`);
       failed = true;
     }
   }
