@@ -2,26 +2,31 @@
 
 ## Threat model
 
-`excel2dmn` is a **local command-line tool**. The intended use is: an operator
-runs it on their own spreadsheets to produce `.dmn` files. Given that model:
+The CLI and library convert local files under the operator's account. Use trusted configuration,
+a private working directory and an output directory controlled by the operator. Inspect received
+workbooks and DMN files before deploying the resulting business rules.
 
-- It performs **no network access** — nothing is fetched, uploaded, or phoned home.
-- It **never executes spreadsheet content.** FEEL expressions in cells are _parsed_
-  (a syntax tree is built via `feelin`) and re-serialized — they are never evaluated.
-- It contains no `eval`, `new Function`, `child_process`, or dynamic `require`.
-- Output filenames are derived from the sanitized decision id (`[A-Z0-9_]` only),
-  so generated paths cannot traverse directories.
-- Config JSON is deep-merged with a prototype-pollution guard
-  (`__proto__`/`constructor`/`prototype` keys are ignored).
+- Conversion and import run locally. Dependency installation, CI, publishing and engine tests
+  have separate requirements. The Node.js test harness launches Maven as a subprocess.
+- The converter parses FEEL syntax without evaluating it. A downstream decision engine evaluates
+  the resulting rules. A passing syntax check cannot establish business correctness.
+- The default configuration sanitizes decision IDs. Operators can change the ID policy, filename
+  template and explicit output destinations. Generated paths are checked lexically against the
+  configured directory. Keep that directory free of untrusted links and concurrent writers.
+- Configuration is validated against a schema. The merge skips reserved keys when traversing
+  objects. Keep configuration files and regular expressions under operator control.
+- Diagnostics are opt-in local files. Choose a new destination. Inspect messages, labels,
+  identifiers and configuration values before sharing a bundle. They can contain sensitive data.
 
-### Residual considerations (relevant only if you wrap it as a service)
+## Received files and hosted use
 
-- **Untrusted `.xlsx` input:** `exceljs` loads the workbook into memory, so a
-  hostile or enormous file could exhaust RAM (decompression-bomb style). Safe for
-  local use on your own files; add resource limits if exposing it to untrusted uploads.
-- **User-supplied `sheet.match: "regex"`** compiles an arbitrary regex — a ReDoS
-  vector if that value ever comes from an untrusted caller. It is operator-controlled
-  by default.
+ExcelJS loads workbooks into memory. For files from outside the trust boundary, use a dedicated
+worker with CPU, memory, process and time limits. The [Compose sandbox](docs/DOCKER-SANDBOX.md)
+restricts networking and mounts inputs read-only. Its limits apply when the supplied Compose
+configuration is used. Keep the writable output mount separate from inputs and secrets.
+
+A hosted service needs its own upload limits, storage isolation, access controls and cleanup.
+Keep selection regexes and output destinations outside the request payload.
 
 ## Supported versions
 
