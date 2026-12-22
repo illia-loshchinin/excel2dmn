@@ -19,6 +19,9 @@ const MODEL_SCHEMA = JSON.parse(
   readFileSync(new URL('../../schema/model.schema.json', import.meta.url), 'utf8'),
 );
 
+// Multi-step round trips launch several CLI processes on shared CI runners.
+const cliSuite = { timeout: 30_000 };
+
 let tmp;
 beforeEach(() => {
   tmp = tempDir('e2d-drd-');
@@ -109,7 +112,7 @@ async function convertOk(file, args = []) {
 
 // --- A. Linking -------------------------------------------------------------
 
-describe('DRD — linking', () => {
+describe('DRD — linking', cliSuite, () => {
   for (const [id, platform] of [
     ['DRD-001', 'camunda7'],
     ['DRD-002', 'camunda8'],
@@ -344,7 +347,7 @@ describe('DRD — linking', () => {
 
 // --- B. Literal-sheet errors ------------------------------------------------
 
-describe('DRD — literal sheet errors', () => {
+describe('DRD — literal sheet errors', cliSuite, () => {
   const cases = [
     ['missing variable name', { name: null }, /Gross DMN!C2[^\n]*missing variable name/],
     ['not a FEEL name', { name: '1abc' }, /Gross DMN!C2[^\n]*not a FEEL name/],
@@ -389,7 +392,7 @@ const table = (id, { input, output, requires = [] }) => `
     </decisionTable>
   </decision>`;
 
-describe('DRD — import', () => {
+describe('DRD — import', cliSuite, () => {
   it('DRD-030 import of a DRD gives one sheet per decision and round-trips', async () => {
     const f = await book(wDrd({ other: false }));
     await convertOk(f);
@@ -444,7 +447,7 @@ describe('DRD — import', () => {
   });
 });
 
-describe('safe DRD migration', () => {
+describe('safe DRD migration', cliSuite, () => {
   it('preserves independent files with the default configuration', async () => {
     writeFileSync(p('excel2dmn.config.json'), '{}');
     await convertOk(await book(wDrd()));
