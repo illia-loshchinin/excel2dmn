@@ -149,6 +149,21 @@ describe('linking and the Camunda 7 rewrite', () => {
     expect((await run(cycle)).errors).toMatch(/requirement cycle/);
   });
 
+  it('refuses a Camunda 7 name that a local binding would capture', async () => {
+    const sheets = (text) => ({
+      'Price DMN': table('PRICE', ['k'], ['net']),
+      'Lit DMN': literal('LIT', 'v', text),
+    });
+    for (const text of ['for net in [1, 2] return PRICE', '{ net: 1, r: PRICE }.r']) {
+      expect((await run(sheets(text))).errors).toMatch(/named 'net', which the local name 'net'/);
+      expect((await run(sheets(text), 'camunda8')).errors).toBe('');
+    }
+    // A local name that only shadows after the reference is fine.
+    const ok = await run(sheets('for x in [PRICE] return x'));
+    expect(ok.errors).toBe('');
+    expect(ok.xml('LIT.dmn')).toMatch(/<text>for x in \[net\] return x<\/text>/);
+  });
+
   it('prefers the id over an equal output name of another decision', async () => {
     const r = await run({
       'Price DMN': table('PRICE', ['k'], ['net']),

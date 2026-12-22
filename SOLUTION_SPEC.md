@@ -195,7 +195,7 @@ The workbook always uses the Camunda 8 column: a single-output table by its deci
 table with several outputs as `ID.output`, a literal by its variable. For Camunda 7 the converter
 rewrites each such reference in the generated input expression or literal text on the FEEL parse
 tree (`SEASON` → `o`, `PAIR.o1` → `o1`; local names of `for`, `some`/`every`, function
-parameters, context keys and filters are left alone); the workbook is never changed. Errors, each
+parameters, context keys and filters are left alone, and a Camunda 7 name that such a local name would hide at the reference is an error); the workbook is never changed. Errors, each
 naming what to write: a Camunda 7 name (a single-output table's output name, a bare output name
 of a multi-output table), `ID.x` where the table has no output `x`, `ID.o` for a single-output
 table, a bare multi-output `ID` on Camunda 7 (it cannot provide all outputs at once), two

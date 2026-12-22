@@ -144,6 +144,14 @@ export function linkModels(models, cfg) {
             continue;
           }
           if (!c7) continue;
+          // `bound`: the local names (iterators, parameters, context keys) in scope here.
+          if (c7.text !== r.name && r.bound?.has(c7.text) && cfg.platform !== 'camunda8') {
+            issues.get(model).push({
+              message: `${ref.what}: on Camunda 7 the result of decision '${targets[0].id}' is named '${c7.text}', which the local name '${c7.text}' here would hide — rename the local name`,
+              location: ref.location,
+            });
+            continue;
+          }
           const other = c7names.get(c7.text);
           if (other && other !== targets[0] && cfg.platform !== 'camunda8')
             issues.get(model).push({

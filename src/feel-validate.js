@@ -160,7 +160,7 @@ function freeVariables(text, unit) {
   const value = (node) => text.slice(node.from, node.to);
   function visit(node, scope) {
     if (node.name === 'VariableName') {
-      if (!scope.has(value(node))) found.push({ node, call: false });
+      if (!scope.has(value(node))) found.push({ node, call: false, bound: new Set(scope) });
       return;
     }
     const local = [
@@ -176,7 +176,8 @@ function freeVariables(text, unit) {
       // A function name is not a scalar decision result (it is marked, see feelRefs). Its
       // arguments can still be dependencies.
       if (node.name === 'FunctionInvocation' && child.name === 'VariableName') {
-        if (!local.has(value(child))) found.push({ node: child, call: true });
+        if (!local.has(value(child)))
+          found.push({ node: child, call: true, bound: new Set(local) });
         continue;
       }
       if (child.name === 'InExpressions') {
@@ -205,19 +206,26 @@ function freeVariables(text, unit) {
  * any. An invoked function's name (`f` in `f(x)`) is marked `call`: it refers to a decision only
  * when a literal decision's result is that function. Local names are not references. Empty when
  * the text does not parse.
- * @returns {Array<{name:string, from:number, to:number, call:boolean,
+ * @returns {Array<{name:string, from:number, to:number, call:boolean, bound:Set<string>,
  *   member: null | {name:string, to:number}}>}
  */
 export function feelRefs(text, unit) {
   const refs = [];
-  for (const { node, call } of freeVariables(text, unit)) {
+  for (const { node, call, bound } of freeVariables(text, unit)) {
     const parent = node.parent;
     let member = null;
     if (parent?.name === 'PathExpression' && parent.firstChild?.from === node.from) {
       const pn = parent.getChild('PathName');
       if (pn) member = { name: text.slice(pn.from, pn.to), to: pn.to };
     }
-    refs.push({ name: text.slice(node.from, node.to), from: node.from, to: node.to, member, call });
+    refs.push({
+      name: text.slice(node.from, node.to),
+      from: node.from,
+      to: node.to,
+      member,
+      call,
+      bound,
+    });
   }
   return refs;
 }
