@@ -287,19 +287,26 @@ Existing workbooks keep one file per sheet by default. To link decisions, set
 When an input expression (or a literal expression) of one sheet uses the **result of another
 sheet's decision**, the two are linked by an information requirement and written into **one
 `.dmn`** (a DRD), named after the decision at the top. Sheets that nobody links stay separate
-files. Nothing is rewritten — the name you use must be the one the engine provides, and the two
-engines differ:
+files.
 
-| Required decision                      | Camunda 7 provides | Camunda 8 provides |
-| -------------------------------------- | ------------------ | ------------------ |
-| decision table with one output `o`     | `o`                | the decision id    |
-| decision table with outputs `o1`, `o2` | `o1`, `o2`         | `ID.o1`, `ID.o2`   |
-| literal expression, variable `v`       | `v`                | `v`                |
+**One naming convention for both platforms — the Camunda 8 one.** In the workbook you refer to
+another decision's result the way Camunda 8 provides it. For Camunda 7 the converter rewrites the
+references in the generated `.dmn` to the names Camunda 7 provides; your workbook is never
+changed:
 
-**To use one workbook on both platforms**, name a single-output table's output like its decision
-id (`ID` = `SEASON`, output `SEASON`) and refer to `SEASON`; literal expressions work as they are.
-A reference the target platform would not resolve, a name provided by two decisions and a cycle
-are errors, with the name to write instead.
+| Required decision                      | Write in Excel   | Generated for Camunda 7 |
+| -------------------------------------- | ---------------- | ----------------------- |
+| decision table with one output `o`     | the id: `SEASON` | `o`                     |
+| decision table with outputs `o1`, `o2` | `PAIR.o1`        | `o1`                    |
+| literal expression, variable `v`       | `v`              | `v`                     |
+
+So `Dish`'s input `SEASON = "summer"` stays as written for Camunda 8 and becomes
+`season = "summer"` for Camunda 7 (when `SEASON`'s output is `season`). Errors, each with the name
+to write instead: a Camunda 7 name in the workbook (`season` for a single-output table, `a`
+instead of `PAIR.a`), an output the table does not have, a bare `PAIR` for a table with several
+outputs on Camunda 7 (it cannot provide all outputs at once), two required decisions whose
+Camunda 7 names collide (`A + B`, both with output `score`), a name two decisions provide and a
+cycle. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
 
 ---
 

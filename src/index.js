@@ -4,7 +4,7 @@ import { dirname, join, basename, extname, relative, isAbsolute, resolve, sep } 
 import { loadConfig, deepMerge } from './config.js';
 import { parseWorkbookSheets } from './excel-to-json.js';
 import { buildDmn } from './json-to-dmn.js';
-import { linkModels, mergeGroup, requirementWarnings } from './drd.js';
+import { linkModels, mergeGroup, requirementWarnings, toWorkbookNames } from './drd.js';
 import { ConversionError } from './errors.js';
 import { analyzeModel } from './analyze.js';
 import { readFileSync as _read } from 'node:fs';
@@ -83,7 +83,10 @@ export async function convert(inputPath, options = {}) {
   const units = [];
   for (const g of groups) {
     if (!g.problems.length) {
-      units.push({ members: g.models, model: g.models.length > 1 ? mergeGroup(g) : g.models[0] });
+      units.push({
+        members: g.models,
+        model: g.models.length > 1 ? mergeGroup(g, cfg.platform) : g.models[0],
+      });
       continue;
     }
     // A DRD is written as one file, so a link problem fails every sheet of it.
@@ -250,6 +253,11 @@ export async function importDmn(dmnPath, options = {}) {
     // Name the source file: moddle's parse errors ("unparsable content …") do not.
     throw dmnPath ? new Error(`Cannot import ${dmnPath}: ${err.message}`) : err;
   }
+  // Platform detected from the source DMN's modeler metadata (§6.6). Surfaced so callers
+  // (and the CLI) can re-convert the produced template with the matching --platform.
+  const platform = models.some((m) => m.__platform === 'camunda8') ? 'camunda8' : 'camunda7';
+  // References between decisions are written the workbook's way (Camunda 8 names, §3.7).
+  toWorkbookNames(models, cfg, platform);
   // If the DMN carries allowed values but the config has no allowed-values row,
   // auto-upgrade to the opt-in layout (allowed values above the label row) so the
   // exported template is lossless.
@@ -305,9 +313,6 @@ export async function importDmn(dmnPath, options = {}) {
       throw err.code ? new Error(`Cannot write ${out}: ${err.message}`) : err;
     }
   }
-  // Platform detected from the source DMN's modeler metadata (§6.6). Surfaced so callers
-  // (and the CLI) can re-convert the produced template with the matching --platform.
-  const platform = models.some((m) => m.__platform === 'camunda8') ? 'camunda8' : 'camunda7';
   const warnings = [
     ...(models.__dropped || []).map(
       (what) =>

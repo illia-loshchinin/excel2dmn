@@ -181,8 +181,9 @@ level and a `DMNEdge` per requirement; when several decisions share a file, thei
 ids are prefixed with the decision id to stay unique. Sheets that are not linked stay one `.dmn`
 each, unchanged. `--out` is an error when the workbook yields more than one file.
 
-**Names are not rewritten.** The engines expose a required decision's result differently (verified
-on Camunda 7.22 and dmn-scala 1.10, which Camunda 8 runs):
+**One convention: Camunda 8 names in the workbook, rewritten for Camunda 7.** The engines expose a
+required decision's result differently (verified on Camunda 7.22 and dmn-scala 1.10, which
+Camunda 8 runs):
 
 | Required decision                | Camunda 7  | Camunda 8        |
 | -------------------------------- | ---------- | ---------------- |
@@ -190,13 +191,22 @@ on Camunda 7.22 and dmn-scala 1.10, which Camunda 8 runs):
 | table, outputs `o1`, `o2`        | `o1`, `o2` | `ID.o1`, `ID.o2` |
 | literal expression, variable `v` | `v`        | `v`              |
 
-A reference the target platform does not resolve is an error naming what to write. The portable
-convention is a single-output table whose output name equals its decision id. Also errors: a
-name that is the result of more than one decision, and a requirement cycle. A failing link fails
-every sheet of that DRD.
+The workbook always uses the Camunda 8 column: a single-output table by its decision id, a
+table with several outputs as `ID.output`, a literal by its variable. For Camunda 7 the converter
+rewrites each such reference in the generated input expression or literal text on the FEEL parse
+tree (`SEASON` → `o`, `PAIR.o1` → `o1`; local names of `for`, `some`/`every`, function
+parameters, context keys and filters are left alone); the workbook is never changed. Errors, each
+naming what to write: a Camunda 7 name (a single-output table's output name, a bare output name
+of a multi-output table), `ID.x` where the table has no output `x`, `ID.o` for a single-output
+table, a bare multi-output `ID` on Camunda 7 (it cannot provide all outputs at once), two
+decisions required by the same decision whose Camunda 7 names coincide, a name that is the result
+of more than one decision, and a requirement cycle. A failing link fails every sheet of that
+DRD.
 
 **Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the
-requirements implicitly: it warns when a requirement of the source cannot be derived again from
+requirements implicitly. A reference to a required decision is written the workbook way: a
+Camunda 7 source's output names become `ID` / `ID.output`, and an id that changes on conversion
+(`identity.sanitizeId`, `idCase`) is written as the id the sheet will get. It warns when a requirement of the source cannot be derived again from
 the names (or a new one would be), when re-conversion would reject a reference, and for each DRG
 element it leaves out (input data, BKMs, knowledge sources, decision services, other decision
 logic).

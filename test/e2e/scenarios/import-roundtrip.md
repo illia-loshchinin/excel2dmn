@@ -947,8 +947,10 @@ D-LITERAL's `Greeting` decision followed by D-MULTI's `Eligibility` decision (ta
 - **When** import.
 - **Then** exit `0`; the success line reports `2` decisions; the workbook has two sheets,
   first for `Eligibility`, second for `Offer`, each name containing `DMN`; each sheet is a
-  complete template (own policy/id/inputs/outputs/rules).
-- **Spec:** §3 ("each sheet is fully self-contained"), §4 (one model per sheet).
+  complete template (own policy/id/inputs/outputs/rules). `Offer`'s input row reads
+  `ELIGIBILITY`, `offer`: its reference to `Eligibility`'s result (`eligible` on Camunda 7) is
+  written the Camunda 8 way, by the decision id (§3.7).
+- **Spec:** §3 ("each sheet is fully self-contained"), §4 (one model per sheet), §3.7.
 
 ### IMPORT-097 — a multi-decision workbook converts back to one DRD file
 
@@ -956,8 +958,9 @@ Set `drd.autoLink: true` for re-conversion here and in IMPORT-100.
 
 - **Given** IMPORT-096's workbook.
 - **When** convert `--out-dir out2`.
-- **Then** exit `0`; `listFiles(out2)` = `['OFFER.dmn']`: `Offer`'s input `eligible` is the
-  single output of `Eligibility`, so the two are linked again; the file re-parses cleanly with
+- **Then** exit `0`; `listFiles(out2)` = `['OFFER.dmn']`: `Offer`'s input `ELIGIBILITY` is the
+  id of single-output `Eligibility`, so the two are linked again (and written back as `eligible`
+  for Camunda 7); the file re-parses cleanly with
   decisions `ELIGIBILITY`, `OFFER` (ids upper-cased, `identity.idCase`) and `OFFER`'s
   requirement `#ELIGIBILITY`. The `inputData`
   is not reproduced (import warns about it).

@@ -1,0 +1,214 @@
+// In-process tests of linking, the Camunda 7 rewrite and import naming (§3.7). The e2e suite
+// covers the same behavior through the CLI; these run in the test process so coverage sees them.
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { convert, importDmn, loadConfig } from '../src/index.js';
+import { feelNames, feelRefs, spliceText } from '../src/feel-validate.js';
+import { decisionSheet, readWorkbook, tempDir, writeWorkbook } from './e2e/helpers.js';
+
+let tmp;
+beforeEach(() => (tmp = tempDir('e2d-drd-unit-')));
+afterEach(() => tmp.cleanup());
+
+const table = (
+  id,
+  inputs,
+  outputs,
+  rows = [[null, ...inputs.map(() => '-'), ...outputs.map(() => '1')]],
+) =>
+  decisionSheet(
+    [
+      { marker: 'ID', name: id },
+      ...inputs.map((name) => ({ marker: 'input', name, type: 'integer', label: name })),
+      ...outputs.map((name) => ({ marker: 'output', name, type: 'integer', label: name })),
+    ],
+    rows,
+  );
+const literal = (id, variable, text) =>
+  decisionSheet(
+    [
+      { marker: 'ID', name: id },
+      { marker: 'expression', name: variable, type: 'integer' },
+    ],
+    [[null, text]],
+  );
+
+async function run(sheets, platform = 'camunda7', extra = {}) {
+  const book = await writeWorkbook(join(tmp.dir, 'b_DMN.xlsx'), sheets);
+  const config = loadConfig({
+    cwd: tmp.dir,
+    overrides: {
+      platform,
+      drd: { autoLink: true },
+      output: { outDir: join(tmp.dir, platform) },
+      ...extra,
+    },
+  });
+  const r = await convert(book, { config });
+  const errors = r.problems.map((p) => p.error.message).join('\n');
+  const xml = (file) => readFileSync(join(tmp.dir, platform, file), 'utf8');
+  const texts = (file) =>
+    [...xml(file).matchAll(/<inputExpression[^>]*>\s*<text>([^<]*)<\/text>/g)].map((m) => m[1]);
+  return { ...r, errors, xml, texts, config };
+}
+
+describe('feelRefs / spliceText', () => {
+  it('finds free path heads with their member and skips function names and locals', () => {
+    const refs = feelRefs('for x in xs return x + PAIR.a + f(SEASON)', 'expression');
+    expect(refs.map((r) => [r.name, r.member?.name ?? null])).toEqual([
+      ['xs', null],
+      ['PAIR', 'a'],
+      ['SEASON', null],
+    ]);
+    expect(feelRefs('a +', 'expression')).toEqual([]);
+    expect([...feelNames('{ k: 1, v: k + z }', 'expression')]).toEqual(['z']);
+  });
+  it('splices edits from the end so earlier offsets stay valid', () => {
+    expect(
+      spliceText('A + B', [
+        { from: 0, to: 1, text: 'alpha' },
+        { from: 4, to: 5, text: 'beta' },
+      ]),
+    ).toBe('alpha + beta');
+  });
+});
+
+describe('linking and the Camunda 7 rewrite', () => {
+  const sheets = (useInput) => ({
+    'Pair DMN': table('PAIR', ['k'], ['a', 'b']),
+    'One DMN': table('ONE', ['k'], ['one']),
+    'Lit DMN': literal('LIT', 'v', 'k * 2'),
+    'Use DMN': table('USE', [useInput], ['r']),
+  });
+
+  it('writes Camunda 8 names as they are and Camunda 7 names for C7', async () => {
+    const input = 'PAIR.a + ONE + v';
+    const c8 = await run(sheets(input), 'camunda8');
+    expect(c8.errors).toBe('');
+    expect(c8.texts('USE.dmn')).toContain(input);
+    expect(c8.xml('USE.dmn')).toMatch(/requiredDecision href="#PAIR"/);
+    const c7 = await run(sheets(input));
+    expect(c7.errors).toBe('');
+    expect(c7.texts('USE.dmn')).toContain('a + one + v');
+    for (const id of ['PAIR', 'ONE', 'LIT'])
+      expect(c7.xml('USE.dmn')).toContain(`requiredDecision href="#${id}"`);
+  });
+
+  it('rewrites a literal text that refers to another decision', async () => {
+    const r = await run({
+      'One DMN': table('ONE', ['k'], ['one']),
+      'Lit DMN': literal('LIT', 'v', 'ONE * 2'),
+    });
+    expect(r.errors).toBe('');
+    expect(r.xml('LIT.dmn')).toMatch(/<literalExpression[^>]*>\s*<text>one \* 2<\/text>/);
+  });
+
+  it.each([
+    ['one', /referred to by its id: write 'ONE'/],
+    ['ONE.one', /has one output, so its result is 'ONE' itself/],
+    ['a', /write 'PAIR\.a'/],
+    ['PAIR.c', /has no output 'c' — write one of 'PAIR\.a', 'PAIR\.b'/],
+    ['LIT', /literal decision 'LIT' by its id[^\n]*write 'v'/],
+  ])('rejects %s on both platforms', async (input, msg) => {
+    for (const platform of ['camunda7', 'camunda8']) {
+      const r = await run(sheets(input), platform);
+      expect(r.errors).toMatch(msg);
+    }
+  });
+
+  it('accepts a bare multi-output id on C8 only', async () => {
+    expect((await run(sheets('PAIR'), 'camunda8')).errors).toBe('');
+    expect((await run(sheets('PAIR'))).errors).toMatch(/all outputs of decision 'PAIR'/);
+  });
+
+  it('reports colliding Camunda 7 names, ambiguous names and cycles', async () => {
+    const collide = {
+      'A DMN': table('A', ['x'], ['score']),
+      'B DMN': table('B', ['x'], ['score']),
+      'S DMN': table('S', ['A + B'], ['ok']),
+    };
+    expect((await run(collide)).errors).toMatch(/'A' and 'B' would both be named 'score'/);
+    expect((await run(collide, 'camunda8')).errors).toBe('');
+
+    const ambiguous = {
+      'A DMN': table('A', ['x'], ['B']),
+      'B DMN': table('B', ['x'], ['y']),
+      'S DMN': table('S', ['B'], ['ok']),
+    };
+    expect((await run(ambiguous)).errors).toMatch(/names more than one decision/);
+
+    const cycle = { 'A DMN': table('A', ['B'], ['a']), 'B DMN': table('B', ['A'], ['b']) };
+    expect((await run(cycle)).errors).toMatch(/requirement cycle/);
+  });
+
+  it('keeps one file per sheet when linking is off', async () => {
+    const r = await run(sheets('PAIR.a'), 'camunda7', { drd: { autoLink: false } });
+    expect(r.results.map((x) => x.path.split('/').pop()).sort()).toEqual([
+      'LIT.dmn',
+      'ONE.dmn',
+      'PAIR.dmn',
+      'USE.dmn',
+    ]);
+  });
+});
+
+const HEAD = (attrs = '') =>
+  `<?xml version="1.0" encoding="UTF-8"?><definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/" xmlns:modeler="http://camunda.org/schema/modeler/1.0" id="d" name="d" namespace="http://x"${attrs}>`;
+const dmnTable = (id, input, outputs, requires = []) =>
+  `<decision id="${id}" name="${id}">${requires
+    .map(
+      (r) =>
+        `<informationRequirement id="ir_${id}_${r}"><requiredDecision href="#${r}"/></informationRequirement>`,
+    )
+    .join(
+      '',
+    )}<decisionTable id="t_${id}"><input id="i_${id}"><inputExpression id="e_${id}" typeRef="integer"><text>${input}</text></inputExpression></input>${outputs
+    .map((o) => `<output id="o_${id}_${o}" name="${o}" typeRef="integer"/>`)
+    .join('')}<rule id="r_${id}"><inputEntry id="u_${id}"><text>-</text></inputEntry>${outputs
+    .map((o) => `<outputEntry id="v_${id}_${o}"><text>1</text></outputEntry>`)
+    .join('')}</rule></decisionTable></decision>`;
+
+async function imported(xml) {
+  const config = loadConfig({ cwd: tmp.dir, overrides: { drd: { autoLink: true } } });
+  const r = await importDmn(null, { xml, config, out: join(tmp.dir, 'in.xlsx') });
+  const wb = await readWorkbook(r.path);
+  const inputRow = (prefix) => Object.entries(wb).find(([n]) => n.startsWith(prefix))[1][1];
+  return { ...r, inputRow };
+}
+
+describe('import writes references the workbook way', () => {
+  it('turns Camunda 7 names into ID and ID.output', async () => {
+    const r = await imported(
+      HEAD() +
+        dmnTable('one', 'k', ['o']) +
+        dmnTable('Pair', 'k', ['a', 'b']) +
+        dmnTable('Use', 'o + a', ['r'], ['one', 'Pair']) +
+        '</definitions>',
+    );
+    expect(r.warnings).toEqual([]);
+    expect(r.inputRow('Use')).toContain('ONE + PAIR.a');
+  });
+
+  it('turns a Camunda 8 id into the id the sheet will get', async () => {
+    const r = await imported(
+      HEAD(' modeler:executionPlatform="Camunda Cloud"') +
+        dmnTable('price', 'k', ['net']) +
+        dmnTable('B', 'price + 1', ['y'], ['price']) +
+        '</definitions>',
+    );
+    expect(r.warnings).toEqual([]);
+    expect(r.inputRow('B')).toContain('PRICE + 1');
+  });
+
+  it('warns about a requirement it cannot restore', async () => {
+    const r = await imported(
+      HEAD() +
+        dmnTable('A', 'k', ['a']) +
+        dmnTable('B', 'z', ['b'], ['A', 'gone']) +
+        '</definitions>',
+    );
+    expect(r.warnings.join('\n')).toMatch(/requires 'GONE', which is missing or external/);
+    expect(r.warnings.join('\n')).toMatch(/requires 'A' in the DMN, but none of its inputs/);
+  });
+});

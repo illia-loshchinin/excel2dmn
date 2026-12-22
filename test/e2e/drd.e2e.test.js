@@ -158,29 +158,37 @@ describe('DRD — linking', () => {
     expect(reqs(ds[0])).toEqual([]);
   });
 
-  it('DRD-005 referring to a single-output table by its output name fails on C8', async () => {
+  /** The input expressions of a decision in a converted file. */
+  const inputTexts = async (file, id) =>
+    decisionsOf(await parseDmn(readText(p(...file))))
+      .find((d) => d.id === id)
+      .decisionLogic.input.map((i) => i.inputExpression.text);
+
+  it('DRD-005 the Camunda 7 output name in the workbook is an error on both platforms', async () => {
     const f = await book(wDrd({ season: 'season', dishInput: 'season' }));
-    const r = cli([f, '--platform', 'camunda8', '--out-dir', 'out']);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/Dish DMN!D2[^\n]*season[^\n]*write 'SEASON'/);
-    expect(r.stderr).toMatch(/Season DMN:\s*not converted[^\n]*linked[^\n]*which failed/);
-    expect(r.stderr).toMatch(/Gross DMN:\s*not converted[^\n]*linked[^\n]*which failed/);
-    expect(listFiles(p('out'))).toEqual(['OTHER.dmn']);
+    for (const platform of ['camunda7', 'camunda8']) {
+      const r = cli([f, '--platform', platform, '--out-dir', platform]);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(
+        /Dish DMN!D2[^\n]*season[^\n]*referred to by its id: write 'SEASON'/,
+      );
+      expect(r.stderr).toMatch(/Season DMN:\s*not converted[^\n]*linked[^\n]*which failed/);
+      expect(r.stderr).toMatch(/Gross DMN:\s*not converted[^\n]*linked[^\n]*which failed/);
+      expect(listFiles(p(platform))).toEqual(['OTHER.dmn']);
+    }
+  });
+
+  it('DRD-006 the decision id is rewritten to the output name for Camunda 7', async () => {
+    const f = await book(wDrd({ season: 'season' }));
     const c7 = cli([f, '--out-dir', 'c7']);
     expect(c7.code, c7.stderr).toBe(0);
-    expect(listFiles(p('c7'))).toEqual(['DISH.dmn', 'OTHER.dmn']);
-  });
-
-  it('DRD-006 referring to a single-output table by its id fails on C7', async () => {
-    const f = await book(wDrd({ season: 'season' }));
-    const r = cli([f, '--out-dir', 'out']);
-    expect(r.code).toBe(1);
-    expect(r.stderr).toMatch(/Dish DMN!D2[^\n]*write 'season'/);
+    expect(await inputTexts(['c7', 'DISH.dmn'], 'DISH')).toEqual(['season', 'gross']);
     const c8 = cli([f, '--platform', 'camunda8', '--out-dir', 'c8']);
     expect(c8.code, c8.stderr).toBe(0);
+    expect(await inputTexts(['c8', 'DISH.dmn'], 'DISH')).toEqual(['SEASON', 'gross']);
   });
 
-  it('DRD-007 a table with several outputs: ID.out on C8, the output name on C7', async () => {
+  it('DRD-007 a table with several outputs: ID.out in the workbook, the output name on C7', async () => {
     const pair = decisionSheet(
       [
         { marker: 'ID', name: 'PAIR' },
@@ -199,21 +207,59 @@ describe('DRD — linking', () => {
         ],
         [[null, '-', '0']],
       );
-    const byPath = await book({ 'Pair DMN': pair, 'Use DMN': use('PAIR.a') }, 'path_DMN.xlsx');
+    const byPath = await book({ 'Pair DMN': pair, 'Use DMN': use('PAIR.a + 1') }, 'path_DMN.xlsx');
     const c8 = cli([byPath, '--platform', 'camunda8', '--out-dir', 'c8']);
     expect(c8.code, c8.stderr).toBe(0);
     const ds = decisionsOf(await parseDmn(readText(p('c8', 'USE.dmn'))));
     expect(reqs(ds.find((d) => d.id === 'USE'))).toEqual(['#PAIR']);
+    expect(await inputTexts(['c8', 'USE.dmn'], 'USE')).toEqual(['PAIR.a + 1']);
     const c7 = cli([byPath, '--out-dir', 'c7']);
-    expect(c7.code).toBe(1);
-    expect(c7.stderr).toMatch(/write one of 'a', 'b'/);
+    expect(c7.code, c7.stderr).toBe(0);
+    expect(await inputTexts(['c7', 'USE.dmn'], 'USE')).toEqual(['a + 1']);
 
-    const byName = await book({ 'Pair DMN': pair, 'Use DMN': use('a') }, 'name_DMN.xlsx');
-    const ok7 = cli([byName, '--out-dir', 'n7']);
-    expect(ok7.code, ok7.stderr).toBe(0);
-    const bad8 = cli([byName, '--platform', 'camunda8', '--out-dir', 'n8']);
-    expect(bad8.code).toBe(1);
-    expect(bad8.stderr).toMatch(/write 'PAIR\.a'/);
+    for (const [input, msg] of [
+      ['a', /write 'PAIR\.a'/],
+      ['PAIR.c', /has no output 'c' — write one of 'PAIR\.a', 'PAIR\.b'/],
+    ]) {
+      const bad = await book({ 'Pair DMN': pair, 'Use DMN': use(input) }, `bad_DMN.xlsx`);
+      for (const platform of ['camunda7', 'camunda8']) {
+        const r = cli([bad, '--platform', platform, '--out-dir', `b_${platform}`]);
+        expect(r.code, input).toBe(1);
+        expect(r.stderr).toMatch(msg);
+      }
+    }
+    // The whole result context: Camunda 8 only.
+    const whole = await book({ 'Pair DMN': pair, 'Use DMN': use('PAIR') }, 'whole_DMN.xlsx');
+    expect(cli([whole, '--platform', 'camunda8', '--out-dir', 'w8']).code).toBe(0);
+    const w7 = cli([whole, '--out-dir', 'w7']);
+    expect(w7.code).toBe(1);
+    expect(w7.stderr).toMatch(/all outputs of decision 'PAIR'[^\n]*Camunda 7/);
+  });
+
+  it('DRD-013 two required results that share a Camunda 7 name are an error on C7', async () => {
+    const part = (id) =>
+      decisionSheet(
+        [
+          { marker: 'ID', name: id },
+          { marker: 'input', name: 'x', type: 'integer', label: 'X' },
+          { marker: 'output', name: 'score', type: 'integer', label: 'Score' },
+        ],
+        [[null, '-', '1']],
+      );
+    const sum = decisionSheet(
+      [
+        { marker: 'ID', name: 'SUM' },
+        { marker: 'input', name: 'A + B', type: 'integer', label: 'Total' },
+        { marker: 'output', name: 'ok', type: 'boolean', label: 'Ok' },
+      ],
+      [[null, '-', 'true']],
+    );
+    const f = await book({ 'A DMN': part('A'), 'B DMN': part('B'), 'Sum DMN': sum });
+    const r = cli([f, '--out-dir', 'out']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toMatch(/results of decisions 'A' and 'B' would both be named 'score'/);
+    const c8 = cli([f, '--platform', 'camunda8', '--out-dir', 'c8']);
+    expect(c8.code, c8.stderr).toBe(0);
   });
 
   it('DRD-008 a name provided by two decisions is an error', async () => {
@@ -413,7 +459,7 @@ describe('safe DRD migration', () => {
     expect(r.code, r.stderr).toBe(0);
     expect(r.stderr).toMatch(/requires 'A'.*missing or external/);
   });
-  it('warns before id normalization breaks C8 links and preserves ids on request', async () => {
+  it('rewrites references to an id that changes on conversion, and keeps ids on request', async () => {
     writeFileSync(
       p('case.dmn'),
       DMN_HEAD(' modeler:executionPlatform="Camunda Cloud"') +
@@ -423,7 +469,14 @@ describe('safe DRD migration', () => {
     );
     const imp = cli(['import', 'case.dmn']);
     expect(imp.code, imp.stderr).toBe(0);
-    expect(imp.stderr).toMatch(/priceDecision.*identity.sanitizeId/);
+    expect(imp.stderr).not.toMatch(/⚠/);
+    const wb = await readWorkbook(p('case.xlsx'));
+    expect(Object.entries(wb).find(([n]) => n.startsWith('B'))[1][1]).toContain('PRICEDECISION');
+    const c8 = cli(['case.xlsx', '--platform', 'camunda8', '--out-dir', 'c8']);
+    expect(c8.code, c8.stderr).toBe(0);
+    expect(reqs(decisionsOf(await parseDmn(readText(p('c8', 'B.dmn'))))[1])).toEqual([
+      '#PRICEDECISION',
+    ]);
     writeFileSync(
       p('excel2dmn.config.json'),
       JSON.stringify({
@@ -432,8 +485,37 @@ describe('safe DRD migration', () => {
         identity: { sanitizeId: false },
       }),
     );
-    await convertOk('case.xlsx');
+    expect(cli(['import', 'case.dmn', '-o', 'keep.xlsx']).code).toBe(0);
+    await convertOk('keep.xlsx');
     const ds = decisionsOf(await parseDmn(readText(p('out', 'B.dmn'))));
     expect(reqs(ds[1])).toEqual(['#priceDecision']);
+  });
+});
+
+describe('DRD — import writes references the workbook way', () => {
+  it('DRD-034 a Camunda 7 source gets Camunda 8 names in Excel and converts back unchanged', async () => {
+    writeFileSync(
+      p('c7.dmn'),
+      `${DMN_HEAD()}
+  <decision id="Pair" name="Pair">
+    <decisionTable id="t_P">
+      <input id="i_P"><inputExpression id="ie_P" typeRef="integer"><text>k</text></inputExpression></input>
+      <output id="o_Pa" name="a" typeRef="integer" /><output id="o_Pb" name="b" typeRef="integer" />
+      <rule id="r_P"><inputEntry id="ue_P"><text>-</text></inputEntry><outputEntry id="oa_P"><text>1</text></outputEntry><outputEntry id="ob_P"><text>2</text></outputEntry></rule>
+    </decisionTable>
+  </decision>${table('Use', { input: 'a + 1', output: 'r', requires: ['Pair'] })}</definitions>`,
+    );
+    const imp = cli(['import', 'c7.dmn', '-o', 'c7.xlsx']);
+    expect(imp.code, imp.stderr).toBe(0);
+    expect(imp.stderr).not.toMatch(/⚠/);
+    const wb = await readWorkbook(p('c7.xlsx'));
+    const use = Object.entries(wb).find(([n]) => n.startsWith('Use'))[1];
+    expect(use[1]).toContain('PAIR.a + 1'); // ids are upper-cased on conversion (identity.idCase)
+    const back = cli(['c7.xlsx', '--out-dir', 'back']);
+    expect(back.code, back.stderr).toBe(0);
+    const ds = decisionsOf(await parseDmn(readText(p('back', 'USE.dmn'))));
+    const u = ds.find((d) => d.id === 'USE');
+    expect(u.decisionLogic.input[0].inputExpression.text).toBe('a + 1');
+    expect(reqs(u)).toEqual(['#PAIR']);
   });
 });

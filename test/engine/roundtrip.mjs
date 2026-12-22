@@ -48,6 +48,48 @@ const shipping = {
   ],
 };
 
+// A table with two outputs is referred to as `ID.output` in the workbook (Camunda 8 names);
+// for Camunda 7 the converter writes the output name instead (§3.7).
+const limits = {
+  id: 'CHECK',
+  overrides: { drd: { autoLink: true } },
+  sheets: {
+    'Limits DMN': decisionSheet(
+      [
+        { marker: 'policy', name: 'FIRST' },
+        { marker: 'id', name: 'LIMITS' },
+        { marker: 'input', name: 'tier', type: 'string' },
+        { marker: 'output', name: 'min', type: 'integer' },
+        { marker: 'output', name: 'max', type: 'integer' },
+      ],
+      [
+        [null, null, '"gold"', '10', '100'],
+        [null, null, '-', '1', '10'],
+      ],
+    ),
+    'Check DMN': decisionSheet(
+      [
+        { marker: 'policy', name: 'FIRST' },
+        { marker: 'id', name: 'CHECK' },
+        { marker: 'input', name: 'amount >= LIMITS.min and amount <= LIMITS.max', type: 'boolean' },
+        { marker: 'output', name: 'result', type: 'string' },
+      ],
+      [
+        [null, null, 'true', '"ok"'],
+        [null, null, '-', '"out of range"'],
+      ],
+    ),
+  },
+  cases: [
+    { name: 'multi-output reference in range', input: { tier: 'gold', amount: 50 }, result: 'ok' },
+    {
+      name: 'multi-output reference out of range',
+      input: { tier: 'basic', amount: 50 },
+      result: 'out of range',
+    },
+  ],
+};
+
 function feel(platform) {
   // Camunda 7 binds the computed input to a named variable. Zeebe uses the FEEL placeholder.
   const c7 = platform === 'camunda7';
@@ -80,7 +122,7 @@ function feel(platform) {
 
 export async function roundTripEntries(dir, platform) {
   const entries = [];
-  for (const { id, sheets, overrides, cases } of [shipping, feel(platform)]) {
+  for (const { id, sheets, overrides, cases } of [shipping, limits, feel(platform)]) {
     const config = loadConfig({ cwd: dir, overrides: { platform, ...overrides } });
     const workbook = await writeWorkbook(join(dir, `${id}.xlsx`), sheets);
     const add = async (path, cfg, stage) => {

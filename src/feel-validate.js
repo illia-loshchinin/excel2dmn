@@ -138,15 +138,22 @@ export function isFeelName(text) {
 
 /** The variable names an entry refers to (`amt > 10` → {'amt'}). Empty on a syntax error. */
 export function feelNames(text, unit) {
+  return new Set(freeVariables(text, unit).map((n) => text.slice(n.from, n.to)));
+}
+
+/**
+ * The free `VariableName` nodes of a FEEL text (empty when it does not parse). Scope is
+ * lexical: a local iterator, function parameter or context field must never create a
+ * dependency on an unrelated decision with the same name.
+ */
+function freeVariables(text, unit) {
   const { hasError, tree } = analyzeFeel(text, unit);
-  const names = new Set();
-  if (hasError) return names;
-  // Scope is lexical. A local iterator, function parameter or context field must
-  // never create a dependency on an unrelated decision with the same name.
+  const found = [];
+  if (hasError) return found;
   const value = (node) => text.slice(node.from, node.to);
   function visit(node, scope) {
     if (node.name === 'VariableName') {
-      if (!scope.has(value(node))) names.add(value(node));
+      if (!scope.has(value(node))) found.push(node);
       return;
     }
     const local = [
@@ -176,7 +183,37 @@ export function feelNames(text, unit) {
     }
   }
   visit(tree.topNode, new Set());
-  return names;
+  return found;
+}
+
+/**
+ * The variable references of a FEEL text, with positions, for linking and rewriting (§3.7):
+ * each free path head (`SEASON` in `SEASON.season > 3`) with the member that follows it, if
+ * any. Function names (`f` in `f(x)`) and local names are not references. Empty when the text
+ * does not parse.
+ * @returns {Array<{name:string, from:number, to:number, member: null | {name:string, to:number}}>}
+ */
+export function feelRefs(text, unit) {
+  const refs = [];
+  for (const node of freeVariables(text, unit)) {
+    const parent = node.parent;
+    if (parent?.name === 'FunctionInvocation' && parent.firstChild?.from === node.from) continue;
+    let member = null;
+    if (parent?.name === 'PathExpression' && parent.firstChild?.from === node.from) {
+      const pn = parent.getChild('PathName');
+      if (pn) member = { name: text.slice(pn.from, pn.to), to: pn.to };
+    }
+    refs.push({ name: text.slice(node.from, node.to), from: node.from, to: node.to, member });
+  }
+  return refs;
+}
+
+/** Replace spans of `text` ({from, to, text}, non-overlapping). */
+export function spliceText(text, edits) {
+  let out = text;
+  for (const e of [...edits].sort((a, b) => b.from - a.from))
+    out = out.slice(0, e.from) + e.text + out.slice(e.to);
+  return out;
 }
 
 /** Memoizing validator keyed by (typeRef, unit, text) — decision tables repeat values heavily. */

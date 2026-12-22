@@ -10,20 +10,20 @@
 //   decision table, outputs `o1`, `o2`     `o1`, `o2`             `ID.o1`, `ID.o2`
 //   literal expression, variable `v`       `v`                    `v`
 //
-// So a single-output table whose output is named like its decision id (id `SEASON`, output
-// `SEASON`) can be referred to by one name on both platforms. Nothing is rewritten: a reference
-// that the target platform would not resolve is reported with the name to use instead.
+// The workbook always uses the Camunda 8 names (one convention for both platforms). For Camunda 7
+// the generated DMN gets the Camunda 7 names instead: the references are rewritten on the FEEL
+// tree (`SEASON` → `o`, `PAIR.o1` → `o1`). The workbook itself is never changed.
+import { feelRefs, spliceText } from './feel-validate.js';
 import { toNcNameId } from './ids.js';
-import { feelNames } from './feel-validate.js';
 
-/** How a name refers to a decision: through an output, its id, or its literal variable. */
+/** Who provides a name: a decision by its id, a table by an output, a literal by its variable. */
 function providers(decisions) {
   const byName = new Map();
   const add = (name, entry) => byName.set(name, [...(byName.get(name) || []), entry]);
   for (const d of decisions) {
+    add(d.id, { decision: d, via: 'id' });
     if (d.literalExpression) add(d.literalExpression.variable, { decision: d, via: 'variable' });
     else for (const o of d.outputs) add(o.name, { decision: d, via: 'output', output: o.name });
-    add(d.id, { decision: d, via: 'id' });
   }
   return byName;
 }
@@ -33,71 +33,117 @@ function references(model) {
   const d = model.decisions[0];
   const loc = model.__locations || {};
   if (d.literalExpression)
-    return [{ text: d.literalExpression.text, location: loc.literal, what: 'expression' }];
+    return [
+      { text: d.literalExpression.text, location: loc.literal, what: 'expression', at: 'literal' },
+    ];
   return d.inputs.map((i, k) => ({
     text: i.expression,
     location: loc.inputs?.[k],
     what: `input '${i.expression}'`,
+    at: k,
   }));
 }
 
-/** Why `name` does not resolve to `p.decision`'s result on `platform`, or null when it does. */
-function unresolved(name, p, platform) {
-  const d = p.decision;
+/**
+ * Resolve one reference to decision `d` (C8 convention, §3.7).
+ * @returns {{error?: string, c7?: {text: string, to: number}}} the error, or the Camunda 7
+ *   replacement of the span from the reference's start to `to`.
+ */
+function resolve(ref, entries, platform) {
+  const d = entries[0].decision;
   const lit = d.literalExpression;
   if (lit) {
-    if (name === lit.variable) return null;
-    return `refers to decision '${d.id}' by its id, but its result is the variable '${lit.variable}' — write '${lit.variable}'`;
+    if (ref.name === lit.variable) return { c7: { text: lit.variable, to: ref.to } };
+    return {
+      error: `refers to the literal decision '${d.id}' by its id — its result is the variable '${lit.variable}': write '${lit.variable}'`,
+    };
   }
   const outs = d.outputs.map((o) => o.name);
-  const single = outs.length === 1;
-  if (platform === 'camunda8') {
-    if (name === d.id) return null;
-    return single
-      ? `refers to the output '${name}' of decision '${d.id}', but Camunda 8 provides a required decision's result under its id — write '${d.id}', and name the output '${d.id}' too to use one name on both Camunda 7 and 8`
-      : `refers to the output '${name}' of decision '${d.id}', but Camunda 8 provides the results of a table with several outputs as '${d.id}.<output>' — write '${d.id}.${name}' (there is no name that works on both Camunda 7 and 8 for a table with several outputs)`;
+  const byId = entries.some((e) => e.via === 'id');
+  if (outs.length === 1) {
+    if (!byId)
+      return {
+        error: `refers to the output '${ref.name}' of decision '${d.id}' — a decision with one output is referred to by its id: write '${d.id}'`,
+      };
+    if (ref.member?.name === outs[0])
+      return {
+        error: `refers to '${d.id}.${outs[0]}', but decision '${d.id}' has one output, so its result is '${d.id}' itself: write '${d.id}'`,
+      };
+    return { c7: { text: outs[0], to: ref.to } };
   }
-  if (outs.includes(name)) return null;
-  return single
-    ? `refers to decision '${d.id}' by its id, but Camunda 7 provides a required decision's result under its output name — write '${outs[0]}', or name the output '${d.id}' to use one name on both Camunda 7 and 8`
-    : `refers to decision '${d.id}' by its id, but Camunda 7 provides the results of a table with several outputs under the output names — write one of ${outs.map((o) => `'${o}'`).join(', ')}`;
+  const paths = outs.map((o) => `'${d.id}.${o}'`).join(', ');
+  if (!byId)
+    return {
+      error: `refers to the output '${ref.name}' of decision '${d.id}' — an output of a decision with several outputs is referred to as '${d.id}.<output>': write '${d.id}.${ref.name}'`,
+    };
+  if (ref.member && outs.includes(ref.member.name))
+    return { c7: { text: ref.member.name, to: ref.member.to } };
+  if (ref.member)
+    return {
+      error: `decision '${d.id}' has no output '${ref.member.name}' — write one of ${paths}`,
+    };
+  if (platform === 'camunda8') return {}; // the whole result context; C8 only
+  return {
+    error: `refers to all outputs of decision '${d.id}' at once, which Camunda 7 cannot provide — write one of ${paths}`,
+  };
 }
 
 /**
  * Link per-sheet models into DRDs.
  * @param {Array<object>} models one parsed model per sheet (sheet order)
- * @returns {{groups: Array<{models: Array<object>, root: object, requires: Map, problems: Array}>}}
+ * @returns {{groups: Array<{models: Array<object>, root: object, requires: Map, problems: Array, rewrites: Map}>}}
  *   one group per connected set of decisions (a lone decision is a group of one). `requires`
- *   maps a decision id to the ids it requires, in sheet order; `problems` are per sheet.
+ *   maps a decision id to the ids it requires, in sheet order; `problems` are per sheet;
+ *   `rewrites` maps a decision id to its Camunda 7 texts (`{inputs: {k: text}, literal}`).
  */
 export function linkModels(models, cfg) {
   const decisions = models.map((m) => m.decisions[0]);
   const byId = new Map(models.map((m) => [m.decisions[0].id, m]));
   const requires = new Map(decisions.map((d) => [d.id, new Set()]));
   const issues = new Map(models.map((m) => [m, []]));
+  const rewrites = new Map();
   if (cfg.drd?.autoLink === true && models.length > 1) {
     const names = providers(decisions);
     for (const model of models) {
       const self = model.decisions[0];
+      const c7names = new Map(); // Camunda 7 name → the decision providing it
+      const texts = { inputs: {} };
       for (const ref of references(model)) {
-        const unit = 'expression';
-        for (const name of feelNames(ref.text, unit)) {
-          const found = (names.get(name) || []).filter((p) => p.decision !== self);
+        const edits = [];
+        for (const r of feelRefs(ref.text, 'expression')) {
+          const found = (names.get(r.name) || []).filter((p) => p.decision !== self);
           const targets = [...new Set(found.map((p) => p.decision))];
           if (!targets.length) continue;
           if (targets.length > 1) {
             issues.get(model).push({
-              message: `${ref.what} refers to '${name}', which is the result of more than one decision (${targets.map((t) => `'${t.id}'`).join(', ')}) — rename one of them`,
+              message: `${ref.what} refers to '${r.name}', which names more than one decision (${targets.map((t) => `'${t.id}'`).join(', ')}) — rename one of them`,
               location: ref.location,
             });
             continue;
           }
           requires.get(self.id).add(targets[0].id);
-          const why = unresolved(name, found[0], cfg.platform);
-          if (why)
-            issues.get(model).push({ message: `${ref.what} ${why}`, location: ref.location });
+          const { error, c7 } = resolve(r, found, cfg.platform);
+          if (error) {
+            issues.get(model).push({ message: `${ref.what} ${error}`, location: ref.location });
+            continue;
+          }
+          if (!c7) continue;
+          const other = c7names.get(c7.text);
+          if (other && other !== targets[0] && cfg.platform !== 'camunda8')
+            issues.get(model).push({
+              message: `${ref.what}: on Camunda 7 the results of decisions '${other.id}' and '${targets[0].id}' would both be named '${c7.text}' — rename one of the outputs`,
+              location: ref.location,
+            });
+          c7names.set(c7.text, targets[0]);
+          edits.push({ from: r.from, to: c7.to, text: c7.text });
+        }
+        if (edits.length) {
+          const text = spliceText(ref.text, edits);
+          if (ref.at === 'literal') texts.literal = text;
+          else texts.inputs[ref.at] = text;
         }
       }
+      rewrites.set(self.id, texts);
     }
     // A cycle cannot be evaluated: report it on each decision on it.
     for (const cycle of findCycles(requires))
@@ -126,6 +172,7 @@ export function linkModels(models, cfg) {
       root,
       requires: new Map(ids.map((id) => [id, sorted(requires.get(id))])),
       problems: members.flatMap((m) => issues.get(m).map((p) => ({ model: m, ...p }))),
+      rewrites,
     };
   });
   return { groups };
@@ -150,18 +197,35 @@ function findCycles(requires) {
   return cycles;
 }
 
+/** A decision with its references in the Camunda 7 names (§3.7), when it has any to rewrite. */
+function forPlatform(d, texts, platform) {
+  if (platform === 'camunda8' || !texts) return d;
+  if (d.literalExpression)
+    return texts.literal == null
+      ? d
+      : { ...d, literalExpression: { ...d.literalExpression, text: texts.literal } };
+  if (!Object.keys(texts.inputs).length) return d;
+  return {
+    ...d,
+    inputs: d.inputs.map((i, k) => (k in texts.inputs ? { ...i, expression: texts.inputs[k] } : i)),
+  };
+}
+
 /**
  * One model holding every decision of a group, for buildDmn: decisions in sheet order, each
- * with its `requires`, named after the group's root decision.
+ * with its `requires` and, for Camunda 7, its references rewritten; named after the root.
  */
-export function mergeGroup(group) {
+export function mergeGroup(group, platform) {
   const root = group.root;
   return {
     definitions: { ...root.definitions },
-    decisions: group.models.map((m) => ({
-      ...m.decisions[0],
-      requires: group.requires.get(m.decisions[0].id),
-    })),
+    decisions: group.models.map((m) => {
+      const d = m.decisions[0];
+      return {
+        ...forPlatform(d, group.rewrites?.get(d.id), platform),
+        requires: group.requires.get(d.id),
+      };
+    }),
     __fileId: root.decisions[0].id,
     __sheet: root.__sheet,
   };
@@ -174,8 +238,13 @@ export function mergeGroup(group) {
  * reported up front.
  * @returns {string[]} warning messages
  */
-export function requirementWarnings(models, cfg) {
-  if (models.length < 2 && !models.some((m) => m.__requires?.length)) return [];
+export function requirementWarnings(sourceModels, cfg) {
+  if (sourceModels.length < 2 && !sourceModels.some((m) => m.__requires?.length)) return [];
+  // Compare as the template will convert: with the ids the sheets will get.
+  const models = sourceModels.map((m) => ({
+    decisions: [{ ...m.decisions[0], id: sheetId(m.decisions[0].id, cfg) }],
+    __requires: (m.__requires || []).map((id) => sheetId(id, cfg)),
+  }));
   const derived = new Map();
   const problems = [];
   for (const g of linkModels(models, cfg).groups) {
@@ -192,16 +261,6 @@ export function requirementWarnings(models, cfg) {
           `decision '${id}' requires '${dep}', which is missing or external — the link is lost on import`,
         );
         continue;
-      }
-      if (
-        cfg.platform === 'camunda8' &&
-        cfg.identity.sanitizeId &&
-        cfg.drd?.autoLink &&
-        toNcNameId(dep, { upper: cfg.identity.idCase === 'upper' }) !== dep
-      ) {
-        out.push(
-          `the id '${dep}' changes on conversion and may break references in '${id}' — set identity.sanitizeId to false to preserve valid DMN ids`,
-        );
       }
     }
     const now = derived.get(id) || [];
@@ -221,4 +280,47 @@ export function requirementWarnings(models, cfg) {
       `decision '${p.model.decisions[0].id}': ${p.message} — converting the template fails until this is fixed`,
     );
   return out;
+}
+
+/** The id a decision gets when its sheet is converted (identity.sanitizeId / idCase, §6.4). */
+function sheetId(id, cfg) {
+  return cfg.identity?.sanitizeId ? toNcNameId(id, { upper: cfg.identity.idCase === 'upper' }) : id;
+}
+
+/**
+ * Import (§3.7): write the references of imported decisions in the workbook's convention — the
+ * Camunda 8 names, with the ids the sheets will get on conversion. A Camunda 7 source names a
+ * required table's result by its output (`o` → `ID`, or `ID.o` for several outputs); a Camunda 8
+ * source by the source id. Only references to decisions the source requires are touched.
+ * Changes `models` in place.
+ */
+export function toWorkbookNames(models, cfg, platform) {
+  const byId = new Map(models.map((m) => [m.decisions[0].id, m.decisions[0]]));
+  for (const m of models) {
+    const names = new Map();
+    for (const id of m.__requires || []) {
+      const d = byId.get(id);
+      if (!d) continue;
+      const target = sheetId(d.id, cfg);
+      if (platform === 'camunda8') {
+        if (!d.literalExpression && target !== d.id) names.set(d.id, target);
+      } else if (!d.literalExpression) {
+        const outs = d.outputs.map((o) => o.name);
+        for (const o of outs) names.set(o, outs.length === 1 ? target : `${target}.${o}`);
+      }
+    }
+    if (!names.size) continue;
+    const fix = (text) =>
+      spliceText(
+        text,
+        feelRefs(text, 'expression')
+          .filter((r) => names.has(r.name))
+          .map((r) => ({ from: r.from, to: r.to, text: names.get(r.name) })),
+      );
+    const d = m.decisions[0];
+    m.decisions[0] = d.literalExpression
+      ? { ...d, literalExpression: { ...d.literalExpression, text: fix(d.literalExpression.text) } }
+      : { ...d, inputs: d.inputs.map((i) => ({ ...i, expression: fix(i.expression) })) };
+  }
+  return models;
 }

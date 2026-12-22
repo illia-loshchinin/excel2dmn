@@ -14,6 +14,10 @@ rules follow was checked on Camunda 7.22 and dmn-scala 1.10 (Camunda 8):
 | table, outputs `o1`, `o2` | `o1`, `o2` | `ID.o1`, `ID.o2` |
 | literal, variable `v`     | `v`        | `v`              |
 
+The workbook always uses the Camunda 8 names (one convention for both platforms). For Camunda 7
+the converter rewrites the references in the generated DMN to the Camunda 7 names; the workbook
+is never changed. `import` rewrites a Camunda 7 source back to the Camunda 8 names.
+
 Test-writer notes: build workbooks with `writeWorkbook` + `decisionSheet`; run the CLI with
 `runCli`; "re-parses cleanly" means `parseDmn(xml)` resolves with 0 warnings.
 
@@ -34,8 +38,8 @@ Enable `drd.autoLink` explicitly except when testing independent sheets.
   `"summer"`, `-` → `"Salad"`; `-`, `> 100` → `"Steak"`; `-`, `-` → `"Stew"`.
 - Sheet `Other DMN`: `ID` `OTHER`, input `x` (`integer`), output `y` (`integer`); rule `-` → `1`.
 
-`Dish` uses `SEASON` (the output of `SEASON`, named like the decision id) and `gross` (a literal
-variable), so the same workbook links on both platforms.
+`Dish` uses `SEASON` (the decision id of a single-output table) and `gross` (a literal
+variable), the Camunda 8 names, so the same workbook links on both platforms.
 
 ---
 
@@ -75,32 +79,34 @@ variable), so the same workbook links on both platforms.
   information requirement.
 - **Spec:** §3.7.
 
-### DRD-005 — referring to a single-output table by its output name fails on C8
+### DRD-005 — referring to a single-output table by its output name fails on both platforms
 
 - **Given** W-DRD where `Season DMN`'s output is renamed `season` and `Dish DMN`'s first input
   is `season`.
-- **When** convert for C8.
-- **Then** exit `1`; stderr names cell `Dish DMN!D2`, `season` and `write 'SEASON'`; no
-  `.dmn` for the linked sheets (`Season`, `Gross`, `Dish` all fail; `Gross DMN` and `Season DMN`
-  say "linked … which failed"). `OTHER.dmn` is still written. The same workbook converts on C7.
+- **When** convert for C7; then for C8.
+- **Then** both: exit `1`; stderr names cell `Dish DMN!D2`, `season` and `referred to by its id:
+write 'SEASON'`; no `.dmn` for the linked sheets (`Gross DMN` and `Season DMN` say "linked …
+  which failed"). `OTHER.dmn` is still written.
 - **Spec:** §3.7.
 
-### DRD-006 — referring to a single-output table by its id fails on C7
+### DRD-006 — a single-output table's id is rewritten to its output name for C7
 
 - **Given** W-DRD where `Season DMN`'s output is renamed `season` (the id stays `SEASON`, and
   `Dish` keeps input `SEASON`).
-- **When** convert for C7.
-- **Then** exit `1`; stderr names `Dish DMN!D2` and `write 'season'`. On C8 the workbook
-  converts.
+- **When** convert for C7; then for C8.
+- **Then** both exit `0`. The `DISH` input expressions are `season`, `gross` in the C7 file and
+  `SEASON`, `gross` in the C8 file.
 - **Spec:** §3.7.
 
-### DRD-007 — a table with several outputs: `ID.out` on C8, the output name on C7
+### DRD-007 — a table with several outputs: `ID.out` in the workbook, the output name on C7
 
 - **Given** a sheet `Pair DMN` (`ID` `PAIR`, outputs `a`, `b`) and a sheet `Use DMN` with
-  input `PAIR.a`.
+  input `PAIR.a + 1`.
 - **When** convert for C8; then for C7.
-- **Then** C8: exit `0`, `USE` requires `#PAIR`. C7: exit `1`, stderr names `write one of 'a', 'b'`.
-  A `Use DMN` with input `a` instead: C7 exit `0`; C8 exit `1` with `write 'PAIR.a'`.
+- **Then** C8: exit `0`, `USE` requires `#PAIR`, input text `PAIR.a + 1`. C7: exit `0`, input
+  text `a + 1`. A `Use DMN` with input `a` fails on both with `write 'PAIR.a'`; with `PAIR.c`, on
+  both with `has no output 'c' — write one of 'PAIR.a', 'PAIR.b'`. With bare `PAIR`: C8 exit `0`;
+  C7 exit `1` (all outputs at once, which Camunda 7 cannot provide).
 - **Spec:** §3.7.
 
 ### DRD-008 — a name provided by two decisions is an error
@@ -108,6 +114,15 @@ variable), so the same workbook links on both platforms.
 - **Given** two sheets with output `score` (ids `S1`, `S2`) and a third sheet with input `score`.
 - **When** convert for C7.
 - **Then** exit `1`; stderr says `more than one decision ('S1', 'S2')`.
+- **Spec:** §3.7.
+
+### DRD-013 — two required results with the same Camunda 7 name are an error on C7
+
+- **Given** sheets `A DMN` and `B DMN` (ids `A`, `B`, each one output `score`) and `Sum DMN`
+  with input `A + B`.
+- **When** convert for C7; then for C8.
+- **Then** C7: exit `1`; stderr says `results of decisions 'A' and 'B' would both be named
+'score'`. C8: exit `0`.
 - **Spec:** §3.7.
 
 ### DRD-009 — a requirement cycle is an error
@@ -190,3 +205,12 @@ variable), so the same workbook links on both platforms.
 - **When** `import`.
 - **Then** exit `0`; stderr says `write 'A'` and `converting the template fails`.
 - **Spec:** §3.7.
+
+### DRD-034 — import of a Camunda 7 DRD writes Camunda 8 names into Excel
+
+- **Given** a Camunda 7 DMN with `Pair` (outputs `a`, `b`) and `Use` with input `a + 1` and a
+  requirement `Use → Pair`.
+- **When** `import c7.dmn -o c7.xlsx`, then convert `c7.xlsx --out-dir back` (C7).
+- **Then** import exit `0`, no `⚠`; the `Use` sheet's input is `PAIR.a + 1` (ids upper-cased by
+  `identity.idCase`). `back/USE.dmn` has input text `a + 1` and requires `#PAIR`.
+- **Spec:** §3.7, §7.3.

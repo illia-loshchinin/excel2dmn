@@ -29,11 +29,13 @@ or a list, depending on the hit policy). Use `platforms` for a scenario only one
 
 ## Round-trip cases
 
-`roundtrip.mjs` generates two workbooks for each platform. The engine evaluates both the initial
+`roundtrip.mjs` generates three workbooks for each platform. The engine evaluates both the initial
 DMN and a separate DMN produced by importing it into Excel and converting it again.
 
 - `SHIPPING` opts into `drd.autoLink` and consumes a decision table and a literal expression.
   Cases supply only the country and net amount, so the engine must resolve both dependencies.
+- `CHECK` refers to two outputs of `LIMITS` as `LIMITS.min` / `LIMITS.max` (the workbook uses
+  Camunda 8 names). The Camunda 7 file gets `min` / `max`, and the C7 import writes them back.
 - `LABEL` computes a numeric input, checks a string prefix and evaluates a string output.
   The numeric test uses a named `camunda:inputVariable` on Camunda 7 and `?` on Camunda 8.
 

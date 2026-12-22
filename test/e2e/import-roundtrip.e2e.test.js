@@ -1796,7 +1796,8 @@ describe('DMN -> Excel import and round-trips (e2e)', { timeout: 120_000 }, () =
       expect(names[1]).toContain('Offer');
       const expected = [
         ['Eligibility', ['age', 'eligible']],
-        ['Offer', ['eligible', 'offer']],
+        // Offer's input refers to Eligibility's result: written the Camunda 8 way (§3.7)
+        ['Offer', ['ELIGIBILITY', 'offer']],
       ];
       names.forEach((n, k) => {
         expect(n).toContain('DMN');
