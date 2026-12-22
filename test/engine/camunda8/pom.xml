@@ -25,7 +25,8 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
-      <version>2.23.0</version>
+      <!-- Keep the minor aligned with the Jackson Scala module bundled by Zeebe. -->
+      <version>2.22.4</version>
     </dependency>
     <dependency>
       <groupId>org.msgpack</groupId>
@@ -47,8 +48,6 @@
         <version>3.8.0</version>
         <configuration>
           <executable>java</executable>
-          <!-- exit 1 = a case failed; run.mjs reads that from the output, so Maven prints no stack trace -->
-          <successCodes><successCode>0</successCode><successCode>1</successCode></successCodes>
           <arguments>
             <!-- agrona (used by Zeebe's decision engine) needs jdk.internal.misc -->
             <argument>--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED</argument>
