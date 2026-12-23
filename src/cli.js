@@ -118,8 +118,9 @@ async function runConvert(input, opts, state) {
   }
 
   if (problems.length) {
+    console.error(`\nWorkbook: ${basename(inputPath)}`);
     for (const p of problems) {
-      console.error(`\n✗ ${p.sheet}: (${basename(inputPath)})`);
+      console.error(`\n✗ ${p.sheet}:`);
       console.error(p.error instanceof ConversionError ? p.error.message : `  ${p.error.message}`);
     }
     process.exitCode = 1;
