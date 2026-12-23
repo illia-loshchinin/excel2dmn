@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compare the Docker CLI against the exact CLI shipped by npm pack. No publication.
+# Compare the Docker CLI against the exact CLI in the verified release archive. No publication.
 set -euo pipefail
 
 [ "$#" -eq 1 ] || { echo "Usage: $0 <initialized-offline-kit>" >&2; exit 2; }
@@ -17,10 +17,16 @@ cp "$fixtures/shipping_rates_DMN.xlsx" "$kit/input/Shipping Rates.xlsx"
 cp "$fixtures/genuine_overlap.xlsx" "$kit/input/overlap.xlsx"
 cp "$fixtures/broken_type.xlsx" "$kit/input/broken.xlsx"
 
-pack=$(cd "$source_root" && npm pack --ignore-scripts --pack-destination "$host" --quiet)
-tar -xf "$host/$pack" -C "$host"
-ln -s "$source_root/node_modules" "$host/package/node_modules"
-npm_cli=$host/package/bin/excel2dmn.js
+# Install the release archive as a consumer. A bundled node_modules only contains
+# the ExcelJS tree, and the CLI still needs its other production dependencies.
+(
+    cd "$source_root"
+    npm run pack:release
+    version=$(node -p 'require("./package.json").version')
+    printf '%s\n' '{"name":"parity-check","private":true}' > "$host/package.json"
+    npm install --prefix "$host" --ignore-scripts --no-audit --no-fund "$source_root/excel2dmn-$version.tgz"
+)
+npm_cli=$host/node_modules/excel2dmn/bin/excel2dmn.js
 container=(docker compose --project-directory "$kit" -f "$kit/compose.yaml" run --rm -T cli)
 
 convert_args() {

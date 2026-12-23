@@ -19,6 +19,7 @@ src/**
 !src/excel-to-json.js
 !src/feel-validate.js
 !src/ids.js
+!src/same-file.js
 !src/index.js
 !src/init-config.js
 !src/init-template.js
