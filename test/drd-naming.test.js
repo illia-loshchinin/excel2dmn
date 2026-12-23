@@ -2,7 +2,7 @@
 // covers the same behavior through the CLI; these run in the test process so coverage sees them.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { join } from 'node:path';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { convert, importDmn, loadConfig } from '../src/index.js';
 import { feelNames, feelRefs, spliceText } from '../src/feel-validate.js';
 import { decisionSheet, readWorkbook, tempDir, writeWorkbook } from './e2e/helpers.js';
@@ -303,7 +303,8 @@ describe('import writes references the workbook way', () => {
       '</definitions>';
     const path = join(tmp.dir, 'in.xlsx');
     await expect(imported(xml)).rejects.toThrow(/captured by local name 'PRICE'/);
-    expect(existsSync(path)).toBe(false);
+    // List the folder rather than checking the path, which CodeQL reads as check-then-use.
+    expect(readdirSync(tmp.dir)).not.toContain('in.xlsx');
     writeFileSync(path, 'existing content');
     await expect(imported(xml)).rejects.toThrow(/captured by local name 'PRICE'/);
     expect(readFileSync(path, 'utf8')).toBe('existing content');
