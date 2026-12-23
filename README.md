@@ -36,12 +36,60 @@ no re-typing, no drift. A 300-row table takes the same command as a 10-row one.
 - One workbook → **one `.dmn` per `DMN` sheet**
 - **Camunda 7** (default) and **Camunda 8** output (`--platform camunda8`); compatible with any
   **DMN 1.3** engine
-- Type-aware **FEEL validation** with precise `Sheet!Cell` error reporting
+- Type-aware **FEEL validation** with precise `Sheet!Cell` error reporting — FEEL expressions
+  in input expressions (`amount * 1.2`, `customer.age`) and in rule cells (`starts with(?, "A")`,
+  `upper case(name)`) and literal decisions are syntax-checked and emitted verbatim. Errors
+  identify the workbook, sheet, cell and parser character position; syntax validation does not
+  execute expressions or guarantee business semantics.
 - **Allowed values**, **hit policies**, **annotations**
 - **Readable, deterministic IDs** — clean diffs and byte-stable output
 - Static **analysis**: overlap, duplicate, shadowed, and gap detection
 - `excel2dmn init` scaffolds a ready-to-fill template
 - **Reverse import** (`excel2dmn import`): existing `.dmn` → `.xlsx`
+- Covers every decision-table element Camunda Modeler edits — see
+  [Supported DMN features](#supported-dmn-features)
+
+---
+
+## Supported DMN features
+
+`excel2dmn` covers **every DMN 1.3 decision-table element that Camunda Modeler edits and the
+Camunda 7 / Camunda 8 engines execute**, in both directions (Excel → DMN and `import` DMN → Excel). Each row below is covered by the e2e QA
+scenarios in [`test/e2e/scenarios/`](./test/e2e/scenarios/).
+
+| DMN element                                                                                            | Where it lives in Excel                                    |                         Camunda 7                         |                                   Camunda 8                                   |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | :-------------------------------------------------------: | :---------------------------------------------------------------------------: |
+| Decision `id`, `name`                                                                                  | `ID` / `name` marker columns                               |                            ✅                             |                                      ✅                                       |
+| Decision `description` (Modeler "Documentation")                                                       | `description` marker column                                |                            ✅                             |                                      ✅                                       |
+| Hit policies `UNIQUE` `FIRST` `ANY` `RULE ORDER` `COLLECT`                                             | `policy` marker column                                     |                            ✅                             |                                      ✅                                       |
+| `COLLECT` aggregators `SUM` `MIN` `MAX` `COUNT`                                                        | `policy` column, type row                                  |                            ✅                             |                                      ✅                                       |
+| Hit policies `PRIORITY` `OUTPUT ORDER`                                                                 | `policy` marker column                                     |                            ✅                             |                   ❌ not supported by Camunda 8 — rejected                    |
+| Input expression — any FEEL (`amount`, `customer.age`, `amount * 1.2`)                                 | name row of an `input` column, FEEL-validated              |                            ✅                             |                                      ✅                                       |
+| Input / output `label`                                                                                 | label row                                                  |                            ✅                             |                                      ✅                                       |
+| `typeRef`                                                                                              | type row                                                   | `string` `boolean` `integer` `long` `double` `date` `Any` |                   also `number` `time` `dateTime` durations                   |
+| Allowed values (`inputValues` / `outputValues`)                                                        | optional allowed-values row (`header.allowedValuesOffset`) |                            ✅                             |                                      ✅                                       |
+| `camunda:inputVariable`                                                                                | optional input-variable row (`header.inputVariableOffset`) |                            ✅                             | ⚠️ Camunda 7 only — dropped with a warning; an entry that uses it is an error |
+| Input entries — FEEL unary tests (`> 5`, `[1..10]`, `not("A")`, `starts with(?, "A")`, `? = otherVar`) | rule cells, type-aware FEEL validation                     |                            ✅                             |                                      ✅                                       |
+| Output entries — FEEL expressions (`"GOLD"`, `base * 1.2`, `upper case(name)`, `if … then … else …`)   | rule cells, type-aware FEEL validation                     |                            ✅                             |                                      ✅                                       |
+| Rule annotations (rule `description`)                                                                  | `annotations` marker column(s)                             |                            ✅                             |                                      ✅                                       |
+| `historyTimeToLive`, `versionTag`                                                                      | config (`camunda.*`)                                       |                            ✅                             |                           — (not part of Camunda 8)                           |
+| Execution-platform metadata                                                                            | config (`camunda8.*`)                                      |                             —                             |                                      ✅                                       |
+| Literal-expression decision (variable, typeRef, FEEL text)                                             | an `expression` marker column instead of the table columns |                            ✅                             |                                      ✅                                       |
+| DRD — decisions linked by information requirements, found from names (§ below)                         | one sheet per decision; linked sheets → one `.dmn`         |                            ✅                             |                                      ✅                                       |
+| Diagram (DMNDI shape)                                                                                  | generated                                                  |                            ✅                             |                                      ✅                                       |
+
+**Outside the scope of a decision-table workbook** (not converted):
+
+- The other DRD elements — input data, business knowledge models (BKMs), knowledge sources and
+  knowledge/authority requirements. `import` keeps the decisions and the requirements between
+  them and warns about the rest.
+- Decision logic other than a decision table or a literal expression (context, invocation,
+  relation, list, function) — `import` skips such decisions.
+- Expression languages other than FEEL (JUEL, JavaScript, Groovy in Camunda 7).
+- `defaultOutputEntry`, and descriptions on individual input/output columns (DMN 1.3 allows
+  them, but Camunda Modeler does not edit them and the Camunda 7 engine ignores the default).
+- DMN 1.1 / 1.2 / 1.4 / 1.5 files on `import` — open and save them in a current Camunda Modeler
+  to upgrade to DMN 1.3 first.
 
 ---
 
@@ -173,16 +221,17 @@ excel2dmn config --defaults   # write the full default config without prompts
 
 Key things you can configure:
 
-| Area             | What you can change                                                         |
-| ---------------- | --------------------------------------------------------------------------- |
-| Sheet selection  | Which sheet name pattern triggers conversion (`sheet.match`, `sheet.value`) |
-| Header offsets   | Row positions for name, type, allowed values, label (`header.*Offset`)      |
-| Allowed values   | Enable the 5-row layout for dropdown constraints                            |
-| Rule IDs         | Template for generated rule IDs (`rules.idTemplate`)                        |
-| Output filenames | File naming template (`output.fileNameTemplate`)                            |
-| Types            | Aliases for `Any`, numeric type normalisation (`types.*`)                   |
-| FEEL validation  | Strictness mode (`validation.feel.mode`)                                    |
-| Platform         | `camunda7` (default) or `camunda8`                                          |
+| Area             | What you can change                                                                           |
+| ---------------- | --------------------------------------------------------------------------------------------- |
+| Sheet selection  | Which sheet name pattern triggers conversion (`sheet.match`, `sheet.value`)                   |
+| Header offsets   | Row positions for name, type, allowed values, label (`header.*Offset`)                        |
+| Allowed values   | Enable the 5-row layout for dropdown constraints                                              |
+| Input variables  | Add a `camunda:inputVariable` row (`header.inputVariableOffset`, Camunda 7)                   |
+| Rule IDs         | Template for generated rule IDs (`rules.idTemplate`)                                          |
+| Output filenames | File naming template (`output.fileNameTemplate`)                                              |
+| Types            | Aliases for `Any`, numeric type normalisation (`types.*`)                                     |
+| FEEL validation  | Strictness mode (`validation.feel.mode`), expressions per type (`types.<t>.allowExpressions`) |
+| Platform         | `camunda7` (default) or `camunda8`                                                            |
 
 The complete reference is
 [`excel2dmn.config.example.json`](./excel2dmn.config.example.json); every field is documented in
@@ -210,16 +259,65 @@ sensitive information.
 
 Only sheets whose **name contains `DMN`** are processed. Each sheet uses a **4-row header**:
 
-| Row    | Purpose                                                                                                                               |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Marker | `input` · `output` · `policy` · `ID` · `name` · `Annotations` (anything else = ignored)                                               |
-| Name   | FEEL/technical name (`orderTotal`) — for `ID`/`name`/`policy` this row holds the value                                                |
-| Type   | `string` · `boolean` · `integer` · `long` · `double` · `date` · `Any`; Camunda 8 also accepts `number`, `time`, `dateTime`, durations |
-| Label  | Human column header, directly above the rules                                                                                         |
+| Row    | Purpose                                                                                                                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Marker | `input` · `output` · `policy` · `ID` · `name` · `description` · `Annotations` · `expression` (anything else = ignored)                                                                       |
+| Name   | Input: the input expression — a name (`orderTotal`), a path (`customer.age`) or any FEEL (`amount * 1.2`). Output: its name. For `ID`/`name`/`description`/`policy` this row holds the value |
+| Type   | `string` · `boolean` · `integer` · `long` · `double` · `date` · `Any`; Camunda 8 also accepts `number`, `time`, `dateTime`, durations                                                        |
+| Label  | Human column header, directly above the rules                                                                                                                                                |
 
 Rules follow beneath the header; reading stops at the first fully-empty row. An `Annotations` cell
-becomes that rule's `<description>`. See [`SOLUTION_SPEC.md`](./SOLUTION_SPEC.md) for the full
-format contract and `definitions/shipping_rates_DMN.xlsx` for a worked example.
+becomes that rule's `<description>`; the `description` column's value becomes the description of
+the whole decision.
+
+Two optional header rows are switched on in the config:
+
+- **Allowed values** — `"header": { "allowedValuesOffset": 3, "labelOffset": 4 }, "rules": { "startOffset": 5 }`
+  (the row sits above the label row).
+- **Input variable** (Camunda 7 `camunda:inputVariable`) — `"header": { "inputVariableOffset": 4 }, "rules": { "startOffset": 5 }`
+  (the row sits below the label row; with allowed values too, use `inputVariableOffset: 5` and
+  `startOffset: 6`). A blank cell means no input variable for that column. See [`SOLUTION_SPEC.md`](./SOLUTION_SPEC.md) for the full
+  format contract and `definitions/shipping_rates_DMN.xlsx` for a worked example.
+
+### Several linked decisions (DRD) and literal expressions
+
+A sheet can hold a **literal-expression decision** instead of a table: an `expression` marker
+column whose name row is the result variable, whose type row is its `typeRef` and whose first rule
+row is the FEEL text (`amount * 1.2`). `ID`, `name` and `description` work as for a table.
+
+Existing workbooks keep one file per sheet by default. To link decisions, set
+`"drd": { "autoLink": true }` in the configuration used for import and conversion.
+With linking enabled, every selected sheet must parse successfully before any file is written.
+When an input expression (or a literal expression) of one sheet uses the **result of another
+sheet's decision**, the two are linked by an information requirement and written into **one
+`.dmn`** (a DRD), named after the decision at the top. Sheets that nobody links stay separate
+files.
+
+**One naming convention for both platforms — the Camunda 8 one.** In the workbook you refer to
+another decision's result the way Camunda 8 provides it. For Camunda 7 the converter rewrites the
+references in the generated `.dmn` to the names Camunda 7 provides; your workbook is never
+changed:
+
+| Required decision                      | Write in Excel   | Generated for Camunda 7 |
+| -------------------------------------- | ---------------- | ----------------------- |
+| decision table with one output `o`     | the id: `SEASON` | `o`                     |
+| decision table with outputs `o1`, `o2` | `PAIR.o1`        | `o1`                    |
+| literal expression, variable `v`       | `v`              | `v`                     |
+
+So `Dish`'s input `SEASON = "summer"` stays as written for Camunda 8 and becomes
+`season = "summer"` for Camunda 7 (when `SEASON`'s output is `season`). Errors, each with the name
+to write instead: a Camunda 7 name in the workbook (`season` for a single-output table, `a`
+instead of `PAIR.a`), an output the table does not have, a bare `PAIR` for a table with several
+outputs on Camunda 7 (it cannot provide all outputs at once), two required decisions whose
+Camunda 7 names collide (`A + B`, both with output `score`), a name two decisions provide and a
+cycle. A literal decision may return a function (`function(x) x * 0.9`); calling it
+(`discountFn(amount)`) links the two on Camunda 8, and is an error on Camunda 7, whose engine
+passes the function on but evaluates its call to `null`. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
+Import rejects a name rewrite that would capture a local or existing free reference, or whose
+required decision provider is ambiguous, before writing the workbook. Matching unqualified names
+inside filter predicates can refer to an implicit item field; linking or import rejects that
+ambiguity. Use `item.field` for the local field. For Camunda 7, all exports from direct and transitive required
+decisions must have distinct names, including exports that the consumer never references.
 
 ---
 

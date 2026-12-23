@@ -14,6 +14,7 @@ import { convert, loadConfig } from '../../src/index.js';
 import { decisionSheet, writeWorkbook } from '../e2e/helpers.js';
 import { engineFailure } from './result.mjs';
 import { scenarios, camunda8Output } from './scenarios.mjs';
+import { roundTripEntries } from './roundtrip.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -105,6 +106,8 @@ try {
         s.cases,
       );
     }
+
+    manifest.push(...(await roundTripEntries(dir, platform)));
 
     const manifestPath = join(work, `${platform}.manifest.json`);
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));

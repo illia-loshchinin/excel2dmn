@@ -947,17 +947,24 @@ D-LITERAL's `Greeting` decision followed by D-MULTI's `Eligibility` decision (ta
 - **When** import.
 - **Then** exit `0`; the success line reports `2` decisions; the workbook has two sheets,
   first for `Eligibility`, second for `Offer`, each name containing `DMN`; each sheet is a
-  complete template (own policy/id/inputs/outputs/rules).
-- **Spec:** §3 ("each sheet is fully self-contained"), §4 (one model per sheet).
+  complete template (own policy/id/inputs/outputs/rules). `Offer`'s input row reads
+  `ELIGIBILITY`, `offer`: its reference to `Eligibility`'s result (`eligible` on Camunda 7) is
+  written the Camunda 8 way, by the decision id (§3.7).
+- **Spec:** §3 ("each sheet is fully self-contained"), §4 (one model per sheet), §3.7.
 
-### IMPORT-097 — multi-decision workbook converts back to one file per decision
+### IMPORT-097 — a multi-decision workbook converts back to one DRD file
+
+Set `drd.autoLink: true` for re-conversion here and in IMPORT-100.
 
 - **Given** IMPORT-096's workbook.
 - **When** convert `--out-dir out2`.
-- **Then** exit `0`; `listFiles(out2)` = `['ELIGIBILITY.dmn', 'OFFER.dmn']`; each re-parses
-  cleanly with one decision; `informationRequirement` and `inputData` are not reproduced.
-- **Spec:** §3 (N sheets ⇒ N outputs), §7 output filenames. Dropping DRD requirements is
-  spec silent (one decision per file, §4).
+- **Then** exit `0`; `listFiles(out2)` = `['OFFER.dmn']`: `Offer`'s input `ELIGIBILITY` is the
+  id of single-output `Eligibility`, so the two are linked again (and written back as `eligible`
+  for Camunda 7); the file re-parses cleanly with
+  decisions `ELIGIBILITY`, `OFFER` (ids upper-cased, `identity.idCase`) and `OFFER`'s
+  requirement `#ELIGIBILITY`. The `inputData`
+  is not reproduced (import warns about it).
+- **Spec:** §3.7.
 
 ### IMPORT-098 — a multi-sheet workbook round-trips per sheet
 
@@ -971,17 +978,16 @@ D-LITERAL's `Greeting` decision followed by D-MULTI's `Eligibility` decision (ta
 
 - **Given** D-MIXED.
 - **When** import.
-- **Then** exit `0`; one sheet (`Eligibility`); success line reports `1` decision.
-  Recommended (spec silent): stderr/stdout notes that decision `Greeting` was skipped because
-  it has no decision table.
-- **Spec:** spec silent beyond the template only describing decision tables (§3).
+- **Then** exit `0`; two sheets in document order, `Greeting` (an `expression` column) and
+  `Eligibility`; success line reports `2` decisions.
+- **Spec:** §3.7.
 
 ### IMPORT-100 — two decisions with the same name get distinct sheets
 
 - **Given** D-MULTI with both decisions named `Rules` (ids still distinct).
 - **When** import.
 - **Then** exit `0`; two sheets with distinct names, both containing `DMN`; converting the
-  workbook yields `ELIGIBILITY.dmn` and `OFFER.dmn`.
+  workbook yields the one DRD file `OFFER.dmn` (as IMPORT-097).
 - **Spec:** spec silent; Excel requires unique sheet names.
 
 ### IMPORT-101 — long decision name keeps `DMN` in the 31-char sheet name
@@ -1068,10 +1074,10 @@ D-LITERAL's `Greeting` decision followed by D-MULTI's `Eligibility` decision (ta
 ### IMPORT-110 — only a literal-expression decision
 
 - **Given** D-LITERAL.
-- **When** import.
-- **Then** exit `1`; stderr contains `No <decision> with a <decisionTable>` (or equivalent
-  "no decision table found"); nothing written.
-- **Spec:** spec silent; the template only represents decision tables (§3).
+- **When** import → convert.
+- **Then** import exit `0`; one sheet whose `expression` column holds `Greeting` / `string` /
+  `"hello"`; converting it back gives a `<literalExpression>` decision.
+- **Spec:** §3.7.
 
 ### IMPORT-111 — definitions with no decisions at all
 
@@ -1177,12 +1183,13 @@ const out = await buildDmn(model, cfg);`
 - **Then** `out === dmn1`.
 - **Spec:** README: Programmatic API.
 
-### IMPORT-124 — `dmnToModels` returns one model per decision table
+### IMPORT-124 — `dmnToModels` returns one model per decision table or literal expression
 
 - **Given** D-MULTI; D-MIXED.
-- **Then** lengths `2` and `1`; each model has `decisions.length === 1`; ids `Eligibility`,
-  `Offer` / `Eligibility`.
-- **Spec:** §4 ("one model per … decision; `decisions` has length 1").
+- **Then** lengths `2` and `2`; each model has `decisions.length === 1`; ids `Eligibility`,
+  `Offer` / `Greeting`, `Eligibility`; `Greeting` has `literalExpression`
+  `{ variable: 'Greeting', typeRef: 'string', text: '"hello"' }`.
+- **Spec:** §4, §3.7.
 
 ### IMPORT-125 — imported model shape matches §4
 
@@ -1217,3 +1224,33 @@ loadConfig({ overrides: { platform: 'camunda8' } }))` then `buildDmn` equals `dm
   `aggregation`, `inputs`, `outputs` and on every rule's `inputEntries`, `outputEntries`,
   `description`.
 - **Spec:** §1 lossless; §4.
+
+---
+
+## Decision description, input variables and FEEL input expressions
+
+### IMPORT-129 — a decision description round-trips
+
+- **Given** a C7 DMN made from W-C7 plus a `description` column (`Fee rules`, two lines).
+- **When** import, then convert the workbook back.
+- **Then** the workbook has a `description` column holding the text; the re-converted DMN is
+  byte-identical.
+- **Spec:** §3.2 `description` marker, §16.
+
+### IMPORT-130 — `camunda:inputVariable` round-trips with an announced layout
+
+- **Given** a C7 DMN whose `amount` input has `camunda:inputVariable="amt"` (made with
+  `header.inputVariableOffset: 4`, `rules.startOffset: 5`).
+- **When** import with the default config, then convert back with the announced layout.
+- **Then** import stdout names `camunda:inputVariable`, `"inputVariableOffset": 4` and
+  `"startOffset": 5`; the workbook holds `amt` in row 5 of the `amount` column; the re-converted
+  DMN is byte-identical.
+- **Spec:** §3.2, §16.
+
+### IMPORT-131 — a FEEL input expression round-trips
+
+- **Given** a C7 DMN made from a sheet whose input expression is `amount * 1.2`.
+- **When** import, then convert back.
+- **Then** the workbook name cell is `amount * 1.2`; the re-converted DMN is byte-identical
+  (clause id `amount_1_2`).
+- **Spec:** §3.2, §6.4, §16.

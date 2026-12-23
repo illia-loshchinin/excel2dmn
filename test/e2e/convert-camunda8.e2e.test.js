@@ -9,6 +9,7 @@ import {
   writeWorkbook,
   decisionSheet,
   ALLOWED_VALUES_LAYOUT,
+  INPUT_VARIABLE_LAYOUT,
   parseDmn,
   firstTable,
   readText,
@@ -1622,6 +1623,110 @@ describe('Camunda 8 Excel -> DMN (e2e)', { timeout: 120_000 }, () => {
       const xml = readText(p('out', files[0]));
       expect(xml).toContain('modeler:executionPlatform="Camunda Cloud"');
       await parseDmn(xml);
+    });
+  });
+
+  describe('M. FEEL expressions, decision description and input variables on C8', () => {
+    const feelBook = () =>
+      book(
+        {
+          'Feel DMN': decisionSheet(
+            [
+              { marker: 'ID', name: 'FEEL8' },
+              { marker: 'input', name: 'person.age', type: 'number', label: 'Age' },
+              { marker: 'input', name: 'amount * 1.2', type: 'number', label: 'Gross' },
+              { marker: 'input', name: 'name', type: 'string', label: 'Name' },
+              { marker: 'input', name: 'flag', type: 'boolean', label: 'Flag' },
+              { marker: 'output', name: 'res', type: 'string', label: 'Result' },
+            ],
+            [
+              [null, '> 18', '< 100', 'starts with(?, "A")', '? = true', '"adult-" + name'],
+              [null, '<= 18', '-', '-', '-', 'upper case(name)'],
+              [null, '-', '-', '-', '-', '"none"'],
+            ],
+          ),
+        },
+        'feel_DMN.xlsx',
+      );
+
+    it('CAMUNDA8-111 a FEEL input expression is emitted verbatim with a valid clause id on C8', async () => {
+      const f = await feelBook();
+      const { xml, table } = await c8ok(f, [], { name: 'FEEL8.dmn' });
+      expect(table.input.map((i) => [i.id, i.inputExpression.text])).toEqual([
+        ['person.age', 'person.age'],
+        ['amount_1_2', 'amount * 1.2'],
+        ['name', 'name'],
+        ['flag', 'flag'],
+      ]);
+      for (const [, id] of xml.matchAll(/ id="([^"]*)"/g))
+        expect(id).toMatch(/^[\p{L}_][\p{L}\p{N}_.-]*$/u);
+    });
+
+    it('CAMUNDA8-112 FEEL expressions in string/boolean cells are accepted on C8', async () => {
+      const f = await feelBook();
+      const { table } = await c8ok(f, [], { name: 'FEEL8.dmn' });
+      expect(table.rule[0].inputEntry.map((e) => e.text).slice(2)).toEqual([
+        'starts with(?, "A")',
+        '? = true',
+      ]);
+      expect(table.rule.map((r) => r.outputEntry[0].text)).toEqual([
+        '"adult-" + name',
+        'upper case(name)',
+        '"none"',
+      ]);
+    });
+
+    it("CAMUNDA8-113 a `description` column becomes the decision's `<description>` on C8", async () => {
+      const cols = [...baseColumns(), { marker: 'description', name: 'Fee rules' }];
+      const f = await book({ 'Fees DMN': decisionSheet(cols, structuredClone(BASE_RULES)) });
+      const { decision, xml } = await c8ok(f);
+      expect(decision.description).toBe('Fee rules');
+      expect(xml).toContain('<description>Fee rules</description>');
+    });
+
+    const ivBook = (amountEntry) =>
+      book(
+        {
+          'Iv DMN': decisionSheet(
+            [
+              { marker: 'ID', name: 'IV' },
+              {
+                marker: 'input',
+                name: 'amount',
+                type: 'integer',
+                label: 'Amount',
+                inputVariable: 'amt',
+              },
+              { marker: 'output', name: 'res', type: 'string', label: 'Result' },
+            ],
+            [
+              [null, amountEntry, '"HIGH"'],
+              [null, '-', '"LOW"'],
+            ],
+            { inputVariable: true },
+          ),
+        },
+        'iv_DMN.xlsx',
+      );
+
+    it('CAMUNDA8-114 `camunda:inputVariable` is dropped with a warning on C8', async () => {
+      writeJson('iv.json', INPUT_VARIABLE_LAYOUT);
+      const f = await ivBook('? > 10');
+      const { r, xml } = await c8ok(f, ['--config', 'iv.json'], { name: 'IV.dmn' });
+      expect(xml).not.toContain('inputVariable');
+      expect(r.stderr).toMatch(/Iv DMN!B5[^\n]*amt[^\n]*Camunda 7 only/);
+    });
+
+    it('CAMUNDA8-115 an entry that uses the dropped input variable is an error on C8', async () => {
+      writeJson('iv.json', INPUT_VARIABLE_LAYOUT);
+      const f = await ivBook('amt > 10');
+      const r = cli([f, '--platform', 'camunda8', '--config', 'iv.json', '--out-dir', 'out']);
+      expect(r.code).toBe(1);
+      expect(r.stderr).toMatch(/Iv DMN!B6[^\n]*amt[^\n]*write \? instead/);
+      expectNoDmn('out');
+      const c7 = cli([f, '--config', 'iv.json', '--out-dir', 'c7']);
+      expect(c7.code, c7.stderr).toBe(0);
+      expect(readText(p('c7', 'IV.dmn'))).toContain('camunda:inputVariable="amt"');
     });
   });
 });

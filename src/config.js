@@ -24,7 +24,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Default: 4-row header (marker/name/type/label), rules start at M+4.
   // To use allowed values, set allowedValuesOffset: 3 and labelOffset: 4 and
   // rules.startOffset: 5 — i.e. the allowed-values row sits ABOVE the label row.
-  header: { scanRows: 5, nameOffset: 1, typeOffset: 2, labelOffset: 3, allowedValuesOffset: null },
+  // Camunda 7's per-input `camunda:inputVariable` is read from its own header row when
+  // inputVariableOffset is set (e.g. 4, with rules.startOffset: 5) — null = no such row.
+  header: {
+    scanRows: 5,
+    nameOffset: 1,
+    typeOffset: 2,
+    labelOffset: 3,
+    allowedValuesOffset: null,
+    inputVariableOffset: null,
+  },
   markers: {
     id: 'id',
     name: 'name',
@@ -32,6 +41,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     output: 'output',
     policy: 'policy',
     annotations: 'annotations',
+    // Optional decision-level description (<decision><description>, Modeler "Documentation").
+    description: 'description',
+    // Literal-expression decision sheet: one column with this marker (§3.7).
+    expression: 'expression',
     annotationSeparator: ' | ',
     caseInsensitive: true,
   },
@@ -91,7 +104,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     syntaxOnly: ['date', 'time', 'dateTime', 'dayTimeDuration', 'yearMonthDuration'],
     number: { allowExpressions: true },
     string: { allowExpressions: true },
-    boolean: { allowExpressions: false },
+    boolean: { allowExpressions: true },
   },
   validation: { feel: { mode: 'all-inputs', failFast: false }, enforceAllowedValues: false },
   outputEntries: { requireQuotes: true, autoQuote: false },
@@ -120,6 +133,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     format: 'text',
     gapsMaxCombos: 100000,
   },
+  // Decision requirements (§3.7): a decision whose input refers to another sheet's result (its
+  // output name, decision id or expression variable) requires it, and linked sheets are written
+  // as one DRD file. false → every sheet is its own file, with no requirements.
+  drd: { autoLink: false },
 });
 
 function isObject(v) {
@@ -270,6 +287,17 @@ export function loadConfig({
   }
   const merged = deepMerge(deepMerge(DEFAULT_CONFIG, fileConfig), overrides);
   assertValidConfig(merged, fromFile ? path : null);
+  // Header cells must not overwrite each other or the first business rule on import.
+  const occupied = new Map([[0, 'marker row']]);
+  for (const [key, row] of Object.entries(merged.header)) {
+    if (!Object.hasOwn(DEFAULT_CONFIG.header, key) || !key.endsWith('Offset') || row == null)
+      continue;
+    if (occupied.has(row))
+      throw new Error(`Invalid config: header.${key} overlaps ${occupied.get(row)}`);
+    if (row >= merged.rules.startOffset)
+      throw new Error(`Invalid config: header.${key} must precede rules.startOffset`);
+    occupied.set(row, `header.${key}`);
+  }
   if (merged.sheet.match === 'regex') {
     try {
       new RegExp(merged.sheet.value, 'i');

@@ -13,6 +13,7 @@ import {
   writeWorkbook,
   decisionSheet,
   ALLOWED_VALUES_LAYOUT,
+  INPUT_VARIABLE_LAYOUT,
   parseDmn,
   firstTable,
   readText,
@@ -2574,5 +2575,171 @@ describe.concurrent('Camunda 7 Excel -> DMN conversion (e2e)', { timeout: 120_00
       expect(cfg.header.allowedValuesOffset).toBeNull();
       expect(cfg.rules.idTemplate).toBe('rule_<n>');
     });
+  });
+
+  describe('18. FEEL expressions, decision description and input variables', () => {
+    const FEEL_COLS = [
+      { marker: 'id', name: 'FEEL' },
+      { marker: 'input', name: 'person.age', type: 'integer', label: 'Age' },
+      { marker: 'input', name: 'amount * 1.2', type: 'double', label: 'Gross' },
+      { marker: 'input', name: 'name', type: 'string', label: 'Name' },
+      { marker: 'input', name: 'flag', type: 'boolean', label: 'Flag' },
+      { marker: 'output', name: 'res', type: 'string', label: 'Result' },
+    ];
+    const FEEL_RULES = [
+      [null, '> 18', '< 100', 'starts with(?, "A")', '? = true', '"adult-" + name'],
+      [null, '<= 18', '-', '-', '-', 'upper case(name)'],
+      [null, '-', '-', '-', '-', '"none"'],
+    ];
+    const wFeel = (cells = {}) => setCells(decisionSheet(FEEL_COLS, FEEL_RULES), cells);
+
+    scenario(
+      'CAMUNDA7-205',
+      'A FEEL input expression is emitted verbatim with a valid clause id',
+      async (dir) => {
+        const { xml, table } = await expectDmn(await convertSheet(dir, wFeel()), 'FEEL');
+        expect(table.input.map((i) => [i.id, i.inputExpression.text])).toEqual([
+          ['person.age', 'person.age'],
+          ['amount_1_2', 'amount * 1.2'],
+          ['name', 'name'],
+          ['flag', 'flag'],
+        ]);
+        expect(table.input[1].inputExpression.id).toBe('amount_1_2_expression');
+        expect(table.rule.map((r) => r.inputEntry[1].id)).toEqual([
+          'amount_1_2_1',
+          'amount_1_2_2',
+          'amount_1_2_3',
+        ]);
+        for (const [, id] of xml.matchAll(/ id="([^"]*)"/g))
+          expect(id).toMatch(/^[\p{L}_][\p{L}\p{N}_.-]*$/u);
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-206',
+      'An input expression with a FEEL syntax error is reported at its name cell',
+      async (dir) => {
+        const r = await convertSheet(dir, setCells(w0(), { B2: 'amount * * 1' }));
+        expectFailure(r, 'Base DMN!B2', 'input expression', /invalid FEEL syntax/);
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-207',
+      'FEEL expressions in string and boolean input cells are accepted',
+      async (dir) => {
+        const { table } = await expectDmn(await convertSheet(dir, wFeel()), 'FEEL');
+        expect(table.rule[0].inputEntry[2].text).toBe('starts with(?, "A")');
+        expect(table.rule[0].inputEntry[3].text).toBe('? = true');
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-208',
+      'FEEL expressions in string output cells are accepted; a bare word is not',
+      async (dir) => {
+        const { table } = await expectDmn(await convertSheet(join(dir, 'a'), wFeel()), 'FEEL');
+        expect(table.rule.map((r) => r.outputEntry[0].text)).toEqual([
+          '"adult-" + name',
+          'upper case(name)',
+          '"none"',
+        ]);
+        const r = await convertSheet(join(dir, 'b'), wFeel({ F7: 'NONE' }));
+        expectFailure(r, 'Base DMN!F7', 'res', /quoted string/);
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-209',
+      "`allowExpressions: false` rejects FEEL expressions in that type's cells",
+      async (dir) => {
+        const r = await convertSheet(dir, wFeel(), {
+          config: { types: { string: { allowExpressions: false } } },
+        });
+        expectFailure(r, 'Base DMN!D5', /allowExpressions/);
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-210',
+      '`autoQuote` wraps a raw word but never a FEEL expression',
+      async (dir) => {
+        const r = await convertSheet(dir, wFeel({ F7: 'NONE' }), {
+          config: { outputEntries: { autoQuote: true } },
+        });
+        const { table } = await expectDmn(r, 'FEEL');
+        expect(table.rule[2].outputEntry[0].text).toBe('"NONE"');
+        expect(table.rule[1].outputEntry[0].text).toBe('upper case(name)');
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-211',
+      "A `description` column becomes the decision's `<description>`",
+      async (dir) => {
+        const text = 'Fee rules\napproved 2026';
+        const r = await convertSheet(dir, w0([{ marker: 'description', name: text }]));
+        const { xml, decision, table } = await expectDmn(r);
+        expect(decision.description).toBe(text);
+        expect(xml).toContain(
+          '<decision id="BASE" name="BASE" camunda:historyTimeToLive="P180D">\n    <description>Fee rules\napproved 2026</description>',
+        );
+        expect(table.rule.every((rule) => rule.description == null)).toBe(true);
+      },
+    );
+
+    scenario('CAMUNDA7-212', 'More than one `description` column is an error', async (dir) => {
+      const r = await convertSheet(
+        dir,
+        w0([
+          { marker: 'description', name: 'one' },
+          { marker: 'description', name: 'two' },
+        ]),
+      );
+      expectFailure(r, 'Base DMN!E1', 'more than one description column');
+    });
+
+    const ivSheet = (amountVar = 'amt') =>
+      decisionSheet(
+        [
+          { marker: 'id', name: 'BASE' },
+          {
+            marker: 'input',
+            name: 'amount',
+            type: 'integer',
+            label: 'Amount',
+            inputVariable: amountVar,
+          },
+          { marker: 'input', name: 'region', type: 'string', label: 'Region' },
+          { marker: 'output', name: 'result', type: 'string', label: 'Result' },
+        ],
+        [
+          [null, 'amt > 10', '"EU"', '"HIGH"'],
+          [null, '-', '-', '"LOW"'],
+        ],
+        { inputVariable: true },
+      );
+
+    scenario(
+      'CAMUNDA7-213',
+      'The input-variable row emits `camunda:inputVariable`',
+      async (dir) => {
+        const r = await convertSheet(dir, ivSheet(), { config: INPUT_VARIABLE_LAYOUT });
+        const { xml, table } = await expectDmn(r);
+        expect(tag(xml, 'input', 'amount')['camunda:inputVariable']).toBe('amt');
+        expect(tag(xml, 'input', 'region')).not.toHaveProperty('camunda:inputVariable');
+        expect(table.input[0].inputVariable).toBe('amt');
+        expect(table.rule).toHaveLength(2);
+      },
+    );
+
+    scenario(
+      'CAMUNDA7-214',
+      'An input variable that is not a FEEL name is rejected',
+      async (dir) => {
+        const r = await convertSheet(dir, ivSheet('amt + 1'), { config: INPUT_VARIABLE_LAYOUT });
+        expectFailure(r, 'Base DMN!B5', 'not a FEEL name');
+      },
+    );
   });
 });

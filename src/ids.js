@@ -12,8 +12,8 @@ export function toNcNameId(value, { foldMap = FOLD, upper = true } = {}) {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '') // strip combining marks (ó→o, ą→a, ś→s…)
     .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/_+/g, '_')
-    .replace(/^_+|_+$/g, '');
+    .replace(/_+/g, '_') // runs are single from here on, so trimming needs no `_+$` (ReDoS)
+    .replace(/^_|_$/g, '');
   if (upper) out = out.toUpperCase();
   return out.replace(/^([0-9])/, '_$1'); // NCName must not start with a digit
 }

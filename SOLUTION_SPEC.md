@@ -80,17 +80,20 @@ So enabling allowed values is the three-line config `{ header: { allowedValuesOf
 
 **Every header row is an independent integer offset from the marker row _M_** — there are no hard-coded row positions. Each is a config key (§7.1):
 
-| Config key                   | Row read                                    | Default     | With allowed values |
-| ---------------------------- | ------------------------------------------- | ----------- | ------------------- |
-| `header.nameOffset`          | technical name / `id`·`name`·`policy` value | `1` (_M+1_) | `1`                 |
-| `header.typeOffset`          | `typeRef`                                   | `2` (_M+2_) | `2`                 |
-| `header.allowedValuesOffset` | allowed values (`null` ⇒ row absent)        | `null`      | `3` (_M+3_)         |
-| `header.labelOffset`         | human label                                 | `3` (_M+3_) | `4` (_M+4_)         |
-| `rules.startOffset`          | first rule row                              | `4` (_M+4_) | `5` (_M+5_)         |
+| Config key                   | Row read                                      | Default     | With allowed values                 |
+| ---------------------------- | --------------------------------------------- | ----------- | ----------------------------------- |
+| `header.nameOffset`          | technical name / `id`·`name`·`policy` value   | `1` (_M+1_) | `1`                                 |
+| `header.typeOffset`          | `typeRef`                                     | `2` (_M+2_) | `2`                                 |
+| `header.allowedValuesOffset` | allowed values (`null` ⇒ row absent)          | `null`      | `3` (_M+3_)                         |
+| `header.labelOffset`         | human label                                   | `3` (_M+3_) | `4` (_M+4_)                         |
+| `header.inputVariableOffset` | `camunda:inputVariable` (`null` ⇒ row absent) | `null`      | `5` (_M+5_), with `startOffset` `6` |
+| `rules.startOffset`          | first rule row                                | `4` (_M+4_) | `5` (_M+5_)                         |
+
+The **input-variable row** (Camunda 7 `camunda:inputVariable`) is opt-in the same way: `{ header: { inputVariableOffset: 4 }, rules: { startOffset: 5 } }` puts it below the label row. Only `input` columns read it; a blank cell ⇒ no attribute. The value must be a FEEL name (`cellInput`, `amt`) — anything else is an error at its cell. It is emitted as `<input … camunda:inputVariable="amt">` for Camunda 7. Camunda 8 has no such attribute (entries use `?`): it is **not emitted, with a warning**, and an input entry that refers to the variable is an **error** (it would otherwise silently never match). `import` of a DMN that carries input variables adds this row automatically and prints the layout to convert it back with.
 
 Set any of these to re-order or relocate the header rows for a team's template; the parser reads `cell(M + <offset>)` for each, independently.
 
-Each column's **role and coordinates** are read from the marker row: every column that carries `id`/`name`/`input`/`output`/`policy`/`annotations` is recorded with its column index. Column order is preserved left-to-right.
+Each column's **role and coordinates** are read from the marker row: every column that carries `id`/`name`/`description`/`input`/`output`/`policy`/`annotations` is recorded with its column index. Column order is preserved left-to-right.
 
 Rules begin on the **first row after the header** (row _M+4_ by default; _M+5_ when the allowed-values row is enabled) and are detected by **data in the `input`/`output` columns** — there is no rule-id anchor column (§3.3).
 
@@ -98,8 +101,9 @@ Rules begin on the **first row after the header** (row _M+4_ by default; _M+5_ w
 
 - `id` → carries the **decision id**. The value at row _M+1_ becomes `decision.id` (NCName-sanitized, see §6.4) and, **when no `name` column is present**, also `decision.name`. **Required: exactly one `id` column per sheet.** Not a data column.
 - `name` → **optional** marker carrying the **decision display name**. Its value at row _M+1_ becomes `decision.name` **verbatim** (as-is, no sanitization), overriding the `id`-derived default. At most one `name` column. Not a data column.
-- `input` → a DMN **input clause**. `inputExpression.text` = row _M+1_ name, `typeRef` = row _M+2_, `label` = row _M+3_ (or _M+4_ when allowed values are enabled), optional **allowed values** = row _M+3_ → `<inputValues>` (§3.6).
+- `input` → a DMN **input clause**. `inputExpression.text` = row _M+1_ name — a variable (`orderTotal`), a path (`customer.age`) or any FEEL expression (`amount * 1.2`, `date(orderDate)`); it is FEEL syntax-checked unless `validation.feel.mode` is `off` (§3b) — `typeRef` = row _M+2_, `label` = row _M+3_ (or _M+4_ when allowed values are enabled), optional **allowed values** = row _M+3_ → `<inputValues>` (§3.6).
 - `output` → a DMN **output clause**. `name` = row _M+1_, `typeRef` = row _M+2_, `label` = row _M+3_ (or _M+4_ when allowed values are enabled), optional **allowed values** = row _M+3_ → `<outputValues>` (§3.6).
+- `description` → **optional** marker carrying the **decision description** (Camunda Modeler's "Documentation" of the decision). Its value at row _M+1_ becomes `<decision><description>` **verbatim** (line breaks kept), on both platforms; `import` writes it back into a `description` column. At most one `description` column. Not a data column. Not to be confused with `annotations`, which describe individual **rules**.
 - `policy` → **table-level hit policy** carrier (see §3.4). Not a data column.
 - `annotations` → the rule **`<description>`**. **Optional.** Only the **marker** matters — there is **no clause, no name, no dedicated `<annotation>`/`<annotationEntry>` tag**. For each rule row, the annotation cell's **free text** (if any) becomes that rule's `description`, emitted inline as `<rule id="…"><description>value</description>…</rule>` (this is how Camunda's decision-table "Annotations" column is stored). Empty cell ⇒ no `<description>` for that rule. The `M+1`/`M+2`/`M+3` rows don't apply. If **more than one** `annotations` column exists, their non-empty values are joined with `markers.annotationSeparator` (default `" | "`) into the single `description`. Not FEEL-validated, not quoted.
 - _blank **or any cell not matching a recognized marker keyword**_ → **helper** column. This covers empty marker cells and marker-row cells holding arbitrary text such as a literal banner like `NOT PART OF DMN` (seen at `L1` in the reference), or helper columns like `No.`, a lookup/notes column, an internal-code column, etc. Only the exact keywords in `markers.*` (case-insensitive, trimmed) are roles; **everything else is a helper column, ignored entirely** — not read into the JSON and never written to the DMN.
@@ -158,11 +162,70 @@ Why it matters:
 
 Validation (§3b): the list entries must match the column `typeRef` (strings quoted, numbers numeric, …). Optionally (config `validation.enforceAllowedValues`), each **rule entry** is checked to fall within the declared domain, reported with a cell coordinate.
 
+### 3.7 Literal expressions and linked decisions (DRD)
+
+**Literal-expression sheet.** A sheet whose marker row has an `expression` column (config
+`markers.expression`) holds a literal-expression decision instead of a table: the name row is the
+result variable (a FEEL name), the type row its `typeRef` (same rules as a column type, §3b) and
+the first rule row (_M+startOffset_) the FEEL text, validated as a FEEL expression. `ID`, `name`
+and `description` columns work as for a table; `policy`, `input`, `output` and `Annotations`
+columns are an error on such a sheet, as is a second `expression` column. It becomes
+`<decision><variable name typeRef/><literalExpression><text>…</text></literalExpression></decision>`.
+
+**Linking (config `drd.autoLink`, default `false`).** Every FEEL name used in an input expression
+or a literal expression is looked up among the other converted sheets' results — a table's output
+names and decision id, a literal's variable. A match adds an `<informationRequirement>` with
+`<requiredDecision href="#ID"/>`. Linked sheets go into **one `.dmn`** named after the decision
+that nobody requires (the first such sheet), with each decision's shape laid out by requirement
+level and a `DMNEdge` per requirement; when several decisions share a file, their clause and rule
+ids are prefixed with the decision id to stay unique. Sheets that are not linked stay one `.dmn`
+each, unchanged. `--out` is an error when the workbook yields more than one file.
+
+**One convention: Camunda 8 names in the workbook, rewritten for Camunda 7.** The engines expose a
+required decision's result differently (verified on Camunda 7.22 and dmn-scala 1.10, which
+Camunda 8 runs):
+
+| Required decision                | Camunda 7  | Camunda 8        |
+| -------------------------------- | ---------- | ---------------- |
+| table, one output `o`            | `o`        | decision id `ID` |
+| table, outputs `o1`, `o2`        | `o1`, `o2` | `ID.o1`, `ID.o2` |
+| literal expression, variable `v` | `v`        | `v`              |
+
+The workbook always uses the Camunda 8 column: a single-output table by its decision id, a
+table with several outputs as `ID.output`, a literal by its variable. For Camunda 7 the converter
+rewrites each such reference in the generated input expression or literal text on the FEEL parse
+tree (`SEASON` → `o`, `PAIR.o1` → `o1`; local names of `for`, `some`/`every`, function
+parameters, context keys and filters are left alone, and a Camunda 7 name that such a local name would hide at the reference is an error); the workbook is never changed. Errors, each
+naming what to write: a Camunda 7 name (a single-output table's output name, a bare output name
+of a multi-output table), `ID.x` where the table has no output `x`, `ID.o` for a single-output
+table, a bare multi-output `ID` on Camunda 7 (it cannot provide all outputs at once), two
+decisions in the same direct or transitive requirement closure whose Camunda 7 exported
+names coincide (including outputs not explicitly referenced by the consumer), a name that is the result
+of more than one decision (an output name is no rival to an id or literal variable, which the
+convention means), and a requirement cycle. A function call `f(x)` refers to another decision
+only when `f` is a literal decision's variable (the decision returns a function); that works on
+Camunda 8 and is an error on Camunda 7, whose engine evaluates such a call to `null`. A failing
+link fails every sheet of that DRD. If a sheet cannot be parsed, its result names are unknown. When linking is enabled,
+conversion withholds all selected sheets until parsing succeeds.
+
+**Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the
+requirements implicitly. A reference to a required decision is written the workbook way: a
+Camunda 7 source's output names become `ID` / `ID.output`, and an id that changes on conversion
+(`identity.sanitizeId`, `idCase`) is written as the id the sheet will get. Import rejects a rewrite
+that would capture a local or existing free reference, or has ambiguous required decision
+providers, before creating or replacing the output workbook. Both linking and import reject
+matching decision names in filter predicates where implicit context fields can shadow names;
+qualify a local field with `item.field`. Implicit `partial` in a for-return body is likewise
+protected against decision-name rewrites. It warns when a requirement of the source cannot be derived again from
+the names (or a new one would be), when re-conversion would reject a reference, and for each DRG
+element it leaves out (input data, BKMs, knowledge sources, decision services, other decision
+logic).
+
 ---
 
 ## 4. Intermediate JSON model
 
-Stable, human-diffable contract between the two stages. **One model per DMN sheet**, each producing one `.dmn` file. Within a model, `decisions` has length 1 (one decision per sheet) — the array shape is kept for DRD serialization and forward-compatibility. A workbook with N DMN sheets yields N independent models (and N `.dmn` files); the models are never merged.
+Parsing produces one model per selected sheet. With linking enabled, serialization groups connected decisions into one document and writes their dependencies in `requires`. Independent models each produce one file.
 
 ### 4.1 Shape (example, abbreviated)
 
@@ -298,14 +361,16 @@ Verified Lezer node kinds: quoted string → `StringLiteral`; integer/decimal �
 | `typeRef`                                                                                          | Valid entry                                                                                                                                                                                                                                  | Rejected (type error)                                                                                    |
 | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `number`/`integer`/`long`/`double` (`types.numeric`)                                               | `NumericLiteral`s — integers (`1`, `1221`) **and decimals** (`3.5`), ranges `[1..10]`, comparisons `>= 3`, lists `1, 2, 3`, `not(...)`. Camunda's editor uses `integer`/`long`/`double`; DMN/FEEL uses `number` — all validated identically. | any `StringLiteral` or `BooleanLiteral`; a bare `VariableName` (likely a typo) unless `allowExpressions` |
-| `string`                                                                                           | `StringLiteral`s — **quotes required** (`"EU"`), lists of quoted strings, `not(...)`, and (if `allowExpressions`) supported comparisons                                                                                                      | a bare `VariableName` (unquoted word — missing quotes); `NumericLiteral`/`BooleanLiteral`                |
-| `boolean`                                                                                          | `BooleanLiteral` — `true` / `false` (and `-`)                                                                                                                                                                                                | anything else (`"true"`, `1`, identifiers)                                                               |
+| `string`                                                                                           | `StringLiteral`s — **quotes required** (`"EU"`), lists of quoted strings, `not(...)`, and (if `allowExpressions`, default) any FEEL expression test: `starts with(?, "A")`, `matches(?, "^A")`, `string length(?) > 3`, `? = otherVar`       | a bare `VariableName` (unquoted word — missing quotes); `NumericLiteral`/`BooleanLiteral`                |
+| `boolean`                                                                                          | `BooleanLiteral` — `true` / `false` (and `-`), `not(...)`, and (if `allowExpressions`, default) FEEL expression tests such as `? = flag`                                                                                                     | `"true"`, `1`, a bare identifier (`flag`)                                                                |
 | `Any` (`types.anyKeyword`; aliases `any`/`none`/`object`, any casing)                              | any syntactically valid unary test (e.g. the `tags` expression)                                                                                                                                                                              | syntax errors only                                                                                       |
 | `date` / `time` / `dateTime` / `dayTimeDuration` / `yearMonthDuration` (config `types.syntaxOnly`) | any syntactically valid unary test (e.g. `date("2026-01-01")`, `< date("2026-01-01")`)                                                                                                                                                       | syntax errors only — **no** literal-kind enforcement                                                     |
 
+**Literals vs. expressions.** Each test of a list (and an output entry as a whole) is classified as a **bare name** (`EU` — a likely missing quote), **literals** (`"EU"`, `> 5`, `[1..10]` — checked against the column type as above), or a **FEEL expression** (`?`, function calls, arithmetic, paths, `if`/`some`/`for`, comparisons against a variable). An expression's result type is only known at run time, so with `types.<t>.allowExpressions` (default `true` for `number`, `string` and `boolean`) it is syntax-checked only; with `allowExpressions: false` it is rejected. Literals nested inside an expression (the `3` in `string length(?) > 3`) are not type-checked against the column.
+
 **OUTPUT entries — validated by their `typeRef` (quotes enforced for `string` only).** Outputs are FEEL literal expressions, parsed with `parseExpression` and checked against the output column's `typeRef` using the same literal-kind rules as the table above:
 
-- **`string` output** → must be a `StringLiteral` (wrapped in `"..."`), including the empty string `""`. This is what `outputEntries.requireQuotes` (**default `true`**) enforces: a raw unquoted value (`EXPRESS`, `5`, `X`) is either **rejected** with a coordinate error or, if `outputEntries.autoQuote` is `true`, **auto-wrapped** in quotes before emit. Set `outputEntries.requireQuotes: false` to skip this.
+- **`string` output** → must be a `StringLiteral` (wrapped in `"..."`), including the empty string `""`, or — with `types.string.allowExpressions` (default) — a FEEL expression (`"A" + suffix`, `upper case(name)`, `if vip then "GOLD" else "STD"`). This is what `outputEntries.requireQuotes` (**default `true`**) enforces: a raw unquoted value (`EXPRESS`, `5`, `X`, or text that is not FEEL) is either **rejected** with a coordinate error or, if `outputEntries.autoQuote` is `true`, **auto-wrapped** in quotes before emit (an expression is never wrapped). Set `outputEntries.requireQuotes: false` to skip this.
 - **`number` / `boolean` / `date` / … outputs** → validated per their DMN 1.3 type (`NumericLiteral`, `BooleanLiteral`, etc.) and emitted **verbatim, unquoted** — the quote rule does **not** apply to them. E.g. a `number` output cell is `42` (not `"42"`), a `boolean` output is `true`.
 
 In the reference file the `shippingMethod` output is `string` (values quoted: `"STANDARD"`, `"EXPRESS"`, `""`), while `deliveryDays` is `number` (values unquoted: `5`, `10`).
@@ -384,7 +449,7 @@ For each decision (all ids follow the **readable, deterministic scheme** in §6.
 
 ### 6.2 DRD + DMNDI (layout)
 
-Because the user wants a laid-out DRD (one decision per DMN sheet):
+Because the user wants a laid-out DRD (one decision per DMN sheet; linked sheets share one DRD, §3.7 — then one shape per decision, laid out by requirement level, and one `dmndi:DMNEdge` per requirement):
 
 - Create `dmndi:DMNDI` → one `dmndi:DMNDiagram { id }` → one `dmndi:DMNShape { id, dmnElementRef: <decisionId>, isCollapsed: false }` with `dc:Bounds { x, y, width: 180, height: 80 }`.
 - Position: a single fixed placement is fine (`x:160, y:100`; the target file uses `x:-230, y:0` — any coordinates render, the modeler lets the user move it).
@@ -439,16 +504,16 @@ The target file also declares `xmlns:ns0="http://camunda.org/schema/1.0/dmn"` �
   | `definitions`                     | `definitions_<decisionId>`        | `definitions_SHIPPING_RATES`   |
   | `decision`                        | `<decisionId>` (from `id` marker) | `SHIPPING_RATES`               |
   | `decisionTable`                   | `<decisionId>_decisionTable`      | `SHIPPING_RATES_decisionTable` |
-  | `input` (InputClause)             | `<expression>`                    | `region`                       |
-  | input's `inputExpression`         | `<expression>_expression`         | `region_expression`            |
-  | `output` (OutputClause)           | `<name>`                          | `shippingMethod`               |
+  | `input` (InputClause)             | `<inputId>` (from the expression) | `region`, `amount_1_2`         |
+  | input's `inputExpression`         | `<inputId>_expression`            | `region_expression`            |
+  | `output` (OutputClause)           | `<outputId>` (from the name)      | `shippingMethod`               |
   | `rule`                            | `rule_<seq>` (1-based index)      | `rule_1`                       |
-  | `inputEntry` (UnaryTests)         | `<expression>_<seq>`              | `region_1`                     |
-  | `outputEntry` (LiteralExpression) | `<name>_<seq>`                    | `shippingMethod_1`             |
+  | `inputEntry` (UnaryTests)         | `<inputId>_<seq>`                 | `region_1`                     |
+  | `outputEntry` (LiteralExpression) | `<outputId>_<seq>`                | `shippingMethod_1`             |
   | `DMNDiagram`                      | `DMNDiagram_<decisionId>`         | `DMNDiagram_SHIPPING_RATES`    |
   | `DMNShape`                        | `DMNShape_<decisionId>`           | `DMNShape_SHIPPING_RATES`      |
 
-  (A rule's annotation is emitted as its `<description>` child, which has no id of its own — §3.2.) Here `<seq>` is the rule's **1-based index** (`rule.seq`), so `rule_4` / `region_4` line up with the 4th rule (and a `DMN_4` label if you keep one); `rule.row` still records the Excel row for error and analysis messages. Sanitize each name component with `toNcNameId`-style rules only if it isn't already NCName-safe (technical names are camelCase, so normally untouched). No `ids`/`nanoid` dependency is needed.
+  (A rule's annotation is emitted as its `<description>` child, which has no id of its own — §3.2.) Here `<seq>` is the rule's **1-based index** (`rule.seq`), so `rule_4` / `region_4` line up with the 4th rule (and a `DMN_4` label if you keep one); `rule.row` still records the Excel row for error and analysis messages. `<inputId>`/`<outputId>` is the expression/name itself when it is already NCName-safe (camelCase names and paths such as `customer.age` are untouched, so ordinary tables keep byte-stable ids); otherwise — an input FEEL expression such as `amount * 1.2` or `date(orderDate)` — it is sanitized with `toNcNameId`-style rules without upper-casing (`amount_1_2`, `date_orderDate`), and a clash between clauses gets the `identity.collisionSuffix` suffix (`a_b`, `a_b_2`). The `<text>` keeps the expression verbatim. No `ids`/`nanoid` dependency is needed.
 
 - **`decision.id` comes from the required `id` marker column; `decision.name` comes from the optional `name` marker column (falling back to the `id` value)** (§3.2). `decision.id` = the `id` value **after NCName sanitization** (`UPPER_SNAKE_CASE`, diacritics folded to ASCII). `decision.name` = the `name`-column value **verbatim** if a `name` column exists, otherwise the raw `id` value. The sanitizer is a no-op when the `id` value is already an identifier (e.g. `SHIPPING_RATES`); it only normalizes values that contain spaces/diacritics/punctuation:
 
@@ -556,7 +621,7 @@ excel2dmn init [options]             # write a starter template workbook (§7.2)
 
 **Output channels.** stdout carries one success line per written sheet (`✓ <sheet> → <path>`), import/init/config success lines, `ℹ` hints and the analysis report. **stderr** carries everything else: errors (`error: …`, `✗ <sheet>:` blocks with `[Sheet!Cell]` problems), and **warnings**, one per line, as `⚠ <sheet>: [<Sheet!Cell>] <message>` for conversion warnings (the `[<Sheet!Cell>]` part is omitted when the warning has no cell, e.g. zero input columns) (`types.nonCamundaTypeAction: "warn"`, a table with zero input columns) or `warning: <message>` for CLI/config warnings (unknown config keys, an `init --sheet` name the converter will not select). Warnings never change the exit code; `analysis.failOn` does. Read errors for the input file name its path (`error: Cannot read <path>: it is a directory, not a file`, `error: Cannot read <path>: no such file or directory`, `error: Cannot read <path>: permission denied`).
 
-**Output filenames (one per DMN sheet).** Each `.dmn` is named from that sheet's decision id via `output.fileNameTemplate` (default `"<decisionId>.dmn"`, e.g. `SHIPPING_RATES.dmn`, `RETURNS.dmn`), written into `--out-dir`. `--out <file>` is a convenience for the single-sheet case and errors when 2+ sheets match. Files are emitted **atomically per sheet** — a validation error in sheet B does not delete sheet A's already-written output, but the process still exits non-zero and reports every failing sheet. An output path (from `--out` or `output.fileNameTemplate`) that resolves to the input workbook — also through a link — is refused for that sheet.
+**Output filenames (one per DMN sheet by default).** Each `.dmn` is named from that sheet's decision id via `output.fileNameTemplate` (default `"<decisionId>.dmn"`, e.g. `SHIPPING_RATES.dmn`, `RETURNS.dmn`), written into `--out-dir`. `--out <file>` requires a single output file, including a linked group when DRD linking is enabled. Files are emitted **atomically per sheet** — a validation error in sheet B does not delete sheet A's already-written output, but the process still exits non-zero and reports every failing sheet. An output path (from `--out` or `output.fileNameTemplate`) that resolves to the input workbook — also through a link — is refused for that sheet.
 
 ### 7.1 Config file — `excel2dmn.config.json`
 
@@ -578,6 +643,7 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     "typeOffset": 2, // typeRef at markerRow + typeOffset
     "labelOffset": 3, // label at markerRow + labelOffset
     "allowedValuesOffset": null, // null = no allowed-values row (default); set 3 to enable it above the label
+    "inputVariableOffset": null, // null = no camunda:inputVariable row (default); e.g. 4 (+ rules.startOffset 5)
   },
 
   // --- marker keywords (row-M cell text → role). Rename freely. ---
@@ -588,8 +654,15 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     "output": "output",
     "policy": "policy",
     "annotations": "annotations", // 0+ columns → rule <description> (free text)
+    "description": "description", // 0..1 column → decision <description> (value at M+1)
+    "expression": "expression", // 0..1 column → literal-expression decision (§3.7)
     "annotationSeparator": " | ", // join value when multiple Annotations columns
     "caseInsensitive": true, // match marker cells ignoring case/whitespace
+  },
+
+  // --- linked decisions (§3.7) ---
+  "drd": {
+    "autoLink": false, // link sheets whose expressions use another sheet's result into one DRD file
   },
 
   // --- rule detection (no anchor column; driven by input/output data) ---
@@ -647,7 +720,7 @@ All marker keywords and parsing/naming rules are **externalized** here so they c
     // these + "any": FEEL syntax check only, no literal-kind rule
     "number": { "allowExpressions": true }, // integers + decimals; ranges/compares/lists
     "string": { "allowExpressions": true }, // require quotes; allow supported exprs
-    "boolean": { "allowExpressions": false }, // only true/false (and -)
+    "boolean": { "allowExpressions": true }, // true/false (and -); FEEL tests like `? = flag`
   },
 
   // --- type-aware FEEL validation of entries (§3b) ---

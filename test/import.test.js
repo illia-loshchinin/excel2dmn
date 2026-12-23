@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import {
@@ -131,5 +131,47 @@ describe('import re-convert hint', () => {
     expect(shellQuote('/tmp/out/rules.xlsx')).toBe('/tmp/out/rules.xlsx');
     expect(shellQuote('/tmp/my rules.xlsx')).toBe("'/tmp/my rules.xlsx'");
     expect(shellQuote("/tmp/it's;rm -rf.xlsx")).toBe("'/tmp/it'\\''s;rm -rf.xlsx'");
+  });
+});
+
+describe('lossless import layout', () => {
+  it('keeps labels and input variables when inserting an allowed-values row', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'e2d-layout-'));
+    try {
+      const av = loadConfig({
+        overrides: {
+          header: { allowedValuesOffset: 3, labelOffset: 4 },
+          rules: { startOffset: 5 },
+        },
+      });
+      const [model] = await parseWorkbook(fx('allowed_values_DMN.xlsx'), av);
+      const region = model.decisions[0].inputs.find((i) => i.expression === 'region');
+      region.label = 'Region label';
+      region.inputVariable = 'area';
+      const xml = await buildDmn(model, av);
+      const config = loadConfig({
+        overrides: { header: { inputVariableOffset: 4 }, rules: { startOffset: 5 } },
+      });
+      const result = await importDmn(null, { xml, config, out: join(dir, 'layout.xlsx') });
+      expect(result.config.header).toMatchObject({
+        allowedValuesOffset: 3,
+        labelOffset: 4,
+        inputVariableOffset: 5,
+      });
+      expect(result.config.rules.startOffset).toBe(6);
+      const [back] = await parseWorkbook(result.path, result.config);
+      expect(back.decisions[0].inputs.find((i) => i.expression === 'region')).toMatchObject({
+        inputVariable: 'area',
+        label: 'Region label',
+        allowedValues: '"EU","US"',
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  it.each([0, 1, 2, 3, 4])('rejects overlapping input variable row %i', (inputVariableOffset) => {
+    expect(() => loadConfig({ overrides: { header: { inputVariableOffset } } })).toThrow(
+      /header.inputVariableOffset/,
+    );
   });
 });

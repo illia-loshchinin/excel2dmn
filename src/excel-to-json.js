@@ -3,7 +3,14 @@ import ExcelJS from 'exceljs';
 import { accessSync, constants, statSync } from 'node:fs';
 import { toNcNameId, cellRef, dedupe } from './ids.js';
 import { ProblemCollector, readError } from './errors.js';
-import { createEntryValidator, isStringLiteral, analyzeFeel } from './feel-validate.js';
+import {
+  createEntryValidator,
+  validateEntry,
+  stringOutputShape,
+  feelSyntaxError,
+  isFeelName,
+  feelNames,
+} from './feel-validate.js';
 import { parseDomain, outOfDomain } from './domain.js';
 import { isAnyType, C8_UNSUPPORTED_HIT_POLICIES } from './config.js';
 
@@ -45,10 +52,11 @@ function findMarkerRow(ws, cfg) {
   const nm = markerNormalizer(cfg);
   const inputKw = nm(cfg.markers.input);
   const outputKw = nm(cfg.markers.output);
+  const expressionKw = nm(cfg.markers.expression ?? 'expression');
   for (let r = 1; r <= cfg.header.scanRows; r++) {
     for (let c = 1; c <= ws.columnCount; c++) {
       const t = nm(cellText(ws, r, c));
-      if (t === inputKw || t === outputKw) return r;
+      if (t === inputKw || t === outputKw || t === expressionKw) return r;
     }
   }
   return 0;
@@ -67,6 +75,8 @@ export function parseSheet(ws, cfg) {
     output: nm(m.output),
     policy: nm(m.policy),
     annotations: nm(m.annotations),
+    description: nm(m.description ?? 'description'),
+    expression: nm(m.expression ?? 'expression'),
   };
 
   const M = findMarkerRow(ws, cfg);
@@ -81,8 +91,11 @@ export function parseSheet(ws, cfg) {
   let idCol = null;
   let nameCol = null;
   let policyCol = null;
+  let descriptionCol = null;
+  const expressionCols = [];
 
   const avOffset = cfg.header.allowedValuesOffset;
+  const ivOffset = cfg.header.inputVariableOffset ?? null;
   for (let c = 1; c <= ws.columnCount; c++) {
     const marker = nm(cellText(ws, M, c));
     if (!marker) continue;
@@ -92,6 +105,7 @@ export function parseSheet(ws, cfg) {
       typeRef: cellText(ws, M + cfg.header.typeOffset, c),
       label: cellText(ws, M + cfg.header.labelOffset, c),
       allowedValues: avOffset == null ? null : cellText(ws, M + avOffset, c) || null,
+      inputVariable: ivOffset == null ? null : cellText(ws, M + ivOffset, c) || null,
     };
     switch (marker) {
       case kw.id:
@@ -102,6 +116,11 @@ export function parseSheet(ws, cfg) {
         if (nameCol) problems.add('more than one name column', cellRef(ws.name, M, c));
         nameCol = desc;
         break;
+      case kw.description:
+        if (descriptionCol)
+          problems.add('more than one description column', cellRef(ws.name, M, c));
+        descriptionCol = desc;
+        break;
       case kw.policy:
         if (policyCol) problems.add('more than one policy column', cellRef(ws.name, M, c));
         policyCol = desc;
@@ -111,6 +130,9 @@ export function parseSheet(ws, cfg) {
         break;
       case kw.output:
         outputs.push(desc);
+        break;
+      case kw.expression:
+        expressionCols.push(desc);
         break;
       case kw.annotations:
         annotationCols.push(desc);
@@ -126,6 +148,24 @@ export function parseSheet(ws, cfg) {
       `${m.id} column has no value`,
       cellRef(ws.name, M + cfg.header.nameOffset, idCol.col),
     );
+  const decisionIdOf = () =>
+    cfg.identity.sanitizeId
+      ? toNcNameId(idCol.name, { upper: cfg.identity.idCase === 'upper' })
+      : idCol.name;
+  if (expressionCols.length)
+    return parseLiteralSheet(ws, cfg, {
+      M,
+      m,
+      problems,
+      warnings,
+      expressionCols,
+      tableCols: [...inputs, ...outputs, ...annotationCols, ...(policyCol ? [policyCol] : [])],
+      idCol,
+      nameCol,
+      descriptionCol,
+      decisionIdOf,
+    });
+
   if (outputs.length === 0) problems.add('no output column found (DMN requires ≥1 output)');
   // DMN allows a table without inputs (every rule always matches) — legal but rarely intended.
   if (inputs.length === 0)
@@ -178,6 +218,33 @@ export function parseSheet(ws, cfg) {
       else warnings.push({ message: msg, location: loc });
     }
   }
+
+  // The technical name of an input is its DMN input expression (§3.2) — any FEEL
+  // expression (`amount`, `customer.age`, `amount * 1.2`, `date(orderDate)`), so it is
+  // syntax-checked here; the result type is only known at run time.
+  // camunda:inputVariable (§3.2) names the input value inside the entries, so it must be a
+  // FEEL name. Camunda 8 has no such attribute (entries use `?`): it is dropped with a warning.
+  for (const d of inputs) {
+    if (!d.inputVariable) continue;
+    const loc = cellRef(ws.name, M + ivOffset, d.col);
+    if (!isFeelName(d.inputVariable))
+      problems.add(`input variable '${d.inputVariable}' of '${d.name}' is not a FEEL name`, loc);
+    else if (cfg.platform === 'camunda8')
+      warnings.push({
+        message: `camunda:inputVariable '${d.inputVariable}' of input '${d.name}' is Camunda 7 only — not emitted for Camunda 8 (use ? in the entries)`,
+        location: loc,
+      });
+  }
+
+  if (cfg.validation.feel.mode !== 'off')
+    for (const d of inputs) {
+      const err = d.name && feelSyntaxError(d.name, 'expression');
+      if (err)
+        problems.add(
+          `input expression '${d.name}': ${err}`,
+          cellRef(ws.name, M + cfg.header.nameOffset, d.col),
+        );
+    }
 
   const hitPolicy = (
     policyCol && policyCol.name ? policyCol.name : cfg.hitPolicy.default
@@ -250,26 +317,38 @@ export function parseSheet(ws, cfg) {
         feelMode === 'all-inputs' || (feelMode === 'any-inputs' && isAnyType(d.typeRef, cfg));
       const err = feelApplies ? check(inputEntries[i], d.typeRef, 'unary') : null;
       if (err) problems.add(`input '${d.name}': ${err}`, cellRef(ws.name, r, d.col));
+      // Camunda 8 drops camunda:inputVariable, so an entry using it would silently never match.
+      else if (
+        cfg.platform === 'camunda8' &&
+        d.inputVariable &&
+        feelNames(inputEntries[i], 'unary').has(d.inputVariable)
+      )
+        problems.add(
+          `input '${d.name}': uses camunda:inputVariable '${d.inputVariable}', which Camunda 8 does not support — write ? instead`,
+          cellRef(ws.name, r, d.col),
+        );
       else checkDomain(d, 'input', inputEntries[i], 'unary', r);
     });
     outputs.forEach((d, i) => {
       let text = outputEntries[i];
       if (text === '') return;
       const loc = cellRef(ws.name, r, d.col);
-      // §3b: a string output must be a quoted literal unless requireQuotes is off;
-      // with autoQuote a raw value is wrapped before it is validated and emitted.
-      const unquotedString = d.typeRef === 'string' && !isStringLiteral(text);
-      if (unquotedString && !cfg.outputEntries.requireQuotes) {
-        if (analyzeFeel(text, 'expression').hasError)
-          problems.add(`output '${d.name}': invalid FEEL syntax`, loc);
+      // §3b: a string output must be a quoted literal (or, with types.string.allowExpressions,
+      // a FEEL expression) unless requireQuotes is off; with autoQuote a raw value — a bare
+      // word, a number, or non-FEEL text — is wrapped before it is validated and emitted.
+      const shape = d.typeRef === 'string' ? stringOutputShape(text) : null;
+      const unquoted =
+        shape === 'raw' || (shape === 'expression' && cfg.types.string?.allowExpressions === false);
+      if (unquoted && !cfg.outputEntries.requireQuotes) {
+        const err = feelSyntaxError(text, 'expression');
+        if (err) problems.add(`output '${d.name}': ${err}`, loc);
         return;
       }
-      if (unquotedString && cfg.outputEntries.autoQuote)
-        text = outputEntries[i] = `"${text.replace(/^"|"$/g, '')}"`;
+      const wrap = shape === 'raw' && cfg.outputEntries.autoQuote;
+      if (wrap) text = outputEntries[i] = `"${text.replace(/^"|"$/g, '')}"`;
       const err = check(text, d.typeRef, 'expression');
       if (err) problems.add(`output '${d.name}': ${err}`, loc);
-      else if (d.typeRef === 'string' && !isStringLiteral(text))
-        problems.add(`output '${d.name}' must be a quoted string`, loc);
+      else if (unquoted && !wrap) problems.add(`output '${d.name}' must be a quoted string`, loc);
       else checkDomain(d, 'output', text, 'expression', r);
     });
 
@@ -299,40 +378,123 @@ export function parseSheet(ws, cfg) {
 
   problems.throwIfAny(`Cannot convert sheet "${ws.name}":`);
 
-  const decisionId = cfg.identity.sanitizeId
-    ? toNcNameId(idCol.name, { upper: cfg.identity.idCase === 'upper' })
-    : idCol.name;
+  const decisionId = decisionIdOf();
   const decisionName = nameCol && nameCol.name ? nameCol.name : idCol.name;
+  const decisionDescription = descriptionCol && descriptionCol.name ? descriptionCol.name : null;
 
-  return {
-    definitions: {
-      id: `definitions_${decisionId}`,
-      name: decisionName,
-      namespace: cfg.output.namespace,
-    },
-    decisions: [
-      {
-        id: decisionId,
+  return withLocations(
+    {
+      definitions: {
+        id: `definitions_${decisionId}`,
         name: decisionName,
-        hitPolicy,
-        aggregation,
-        inputs: inputs.map((d) => ({
-          label: d.label || undefined,
-          expression: d.name,
-          typeRef: d.typeRef,
-          allowedValues: d.allowedValues,
-        })),
-        outputs: outputs.map((d) => ({
-          name: d.name,
-          label: d.label || undefined,
-          typeRef: d.typeRef,
-          allowedValues: d.allowedValues,
-        })),
-        rules,
+        namespace: cfg.output.namespace,
       },
-    ],
-    __warnings: warnings,
-  };
+      decisions: [
+        {
+          id: decisionId,
+          name: decisionName,
+          ...(decisionDescription ? { description: decisionDescription } : {}),
+          hitPolicy,
+          aggregation,
+          inputs: inputs.map((d) => ({
+            label: d.label || undefined,
+            expression: d.name,
+            ...(d.inputVariable ? { inputVariable: d.inputVariable } : {}),
+            typeRef: d.typeRef,
+            allowedValues: d.allowedValues,
+          })),
+          outputs: outputs.map((d) => ({
+            name: d.name,
+            label: d.label || undefined,
+            typeRef: d.typeRef,
+            allowedValues: d.allowedValues,
+          })),
+          rules,
+        },
+      ],
+      __warnings: warnings,
+    },
+    { inputs: inputs.map((d) => cellRef(ws.name, M + cfg.header.nameOffset, d.col)) },
+  );
+}
+
+/**
+ * Attach where each referring expression sits (for DRD link errors, §3.7) as a non-enumerable
+ * property, so it never shows up in the model JSON or in model comparisons.
+ */
+function withLocations(model, locations) {
+  Object.defineProperty(model, '__locations', { value: locations, enumerable: false });
+  return model;
+}
+
+/**
+ * A literal-expression decision sheet (§3.7): `ID` / `name` / `description` columns plus one
+ * `expression` column — variable name on the name row, typeRef on the type row, and the FEEL
+ * expression on the first rule row. It cannot be mixed with decision-table columns.
+ */
+function parseLiteralSheet(ws, cfg, ctx) {
+  const { M, m, problems, warnings, expressionCols, tableCols, idCol, nameCol } = ctx;
+  const col = expressionCols[0];
+  for (const extra of expressionCols.slice(1))
+    problems.add(
+      `more than one ${m.expression ?? 'expression'} column`,
+      cellRef(ws.name, M, extra.col),
+    );
+  for (const t of tableCols)
+    problems.add(
+      `a sheet holds either a decision table (${m.input}/${m.output}) or one ${m.expression ?? 'expression'} — not both`,
+      cellRef(ws.name, M, t.col),
+    );
+  const nameLoc = cellRef(ws.name, M + cfg.header.nameOffset, col.col);
+  const typeLoc = cellRef(ws.name, M + cfg.header.typeOffset, col.col);
+  const textRow = M + cfg.rules.startOffset;
+  const textLoc = cellRef(ws.name, textRow, col.col);
+  const text = cellText(ws, textRow, col.col);
+  if (!col.name) problems.add('missing variable name for the expression', nameLoc);
+  else if (!isFeelName(col.name))
+    problems.add(`variable name '${col.name}' is not a FEEL name`, nameLoc);
+  if (!col.typeRef) problems.add(`missing typeRef for expression '${col.name}'`, typeLoc);
+  else if (!cfg.types.allowed.includes(col.typeRef) && !isAnyType(col.typeRef, cfg))
+    problems.add(`unknown typeRef '${col.typeRef}'`, typeLoc);
+  else if (
+    cfg.platform !== 'camunda8' &&
+    cfg.types.nonCamundaTypeAction !== 'off' &&
+    !isAnyType(col.typeRef, cfg) &&
+    !cfg.types.camundaTypes.includes(col.typeRef)
+  ) {
+    const msg = `typeRef '${col.typeRef}' is valid DMN/FEEL but not a Camunda type`;
+    if (cfg.types.nonCamundaTypeAction === 'error') problems.add(msg, typeLoc);
+    else warnings.push({ message: msg, location: typeLoc });
+  }
+  if (!text) problems.add(`expression '${col.name}' has no FEEL text (row ${textRow})`, textLoc);
+  else if (col.typeRef) {
+    const err = validateEntry(text, col.typeRef, 'expression', cfg, { literalDecision: true });
+    if (err) problems.add(`expression '${col.name}': ${err}`, textLoc);
+  }
+  problems.throwIfAny(`Cannot convert sheet "${ws.name}":`);
+
+  const decisionId = ctx.decisionIdOf();
+  const decisionName = nameCol && nameCol.name ? nameCol.name : idCol.name;
+  const description = ctx.descriptionCol?.name || null;
+  return withLocations(
+    {
+      definitions: {
+        id: `definitions_${decisionId}`,
+        name: decisionName,
+        namespace: cfg.output.namespace,
+      },
+      decisions: [
+        {
+          id: decisionId,
+          name: decisionName,
+          ...(description ? { description } : {}),
+          literalExpression: { variable: col.name, typeRef: col.typeRef, text },
+        },
+      ],
+      __warnings: warnings,
+    },
+    { literal: textLoc },
+  );
 }
 
 /**
