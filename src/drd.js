@@ -369,9 +369,13 @@ export function toWorkbookNames(models, cfg, platform) {
         targets.set(base, provider);
         if (replacement === r.name) continue;
         if (base !== r.name && r.bound?.has(base))
-          fail(`rewriting '${r.name}' as '${replacement}' would be captured by local name '${base}'`);
+          fail(
+            `rewriting '${r.name}' as '${replacement}' would be captured by local name '${base}'`,
+          );
         if (base !== r.name && external.has(base))
-          fail(`rewriting '${r.name}' as '${replacement}' would conflict with existing reference '${base}'`);
+          fail(
+            `rewriting '${r.name}' as '${replacement}' would conflict with existing reference '${base}'`,
+          );
         edits.push({ from: r.from, to: r.to, text: replacement });
       }
       return spliceText(text, edits);
