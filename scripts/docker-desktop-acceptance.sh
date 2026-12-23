@@ -26,10 +26,17 @@ case "$host:$endpoint" in
 esac
 engine=$(docker --context "$context" info --format '{{.OperatingSystem}} | {{.OSType}} | {{.Architecture}}' | tr -d '\r')
 case "$engine" in *'Docker Desktop'*'| linux |'*) ;; *) echo "Not a Docker Desktop Linux engine: $engine" >&2; exit 2 ;; esac
-# Avoid replacing any existing image tag. Setup creates this tag by design.
-if docker --context "$context" image inspect excel2dmn-sandbox:local >/dev/null 2>&1; then
-  echo 'Existing excel2dmn-sandbox:local tag detected; preserve it. Use a fresh Desktop engine or ask the maintainer how to test without replacing it.' >&2
-  exit 2
+# Preserve an existing local tag. If necessary use a unique test-only image and the
+# documented local-image initialization path; report that init --build was not exercised.
+setup=build
+tag=excel2dmn-sandbox:local
+if docker --context "$context" image inspect "$tag" >/dev/null 2>&1; then
+  setup=local-image
+  tag="excel2dmn-qa:sandbox-$(date +%s)-$"
+  if docker --context "$context" image inspect "$tag" >/dev/null 2>&1; then
+    echo 'Unexpected QA tag collision; nothing was changed.' >&2
+    exit 2
+  fi
 fi
 git -C "$root" cat-file -e "$candidate^{commit}"
 test "$(git -C "$root" rev-parse "$candidate")" = "$candidate"
@@ -63,8 +70,18 @@ count_dmn() { find "$1" -name '*.dmn' -type f | wc -l | tr -d '[:space:]'; }
 one_dmn() { test "$(count_dmn "$1")" = 1; }
 no_pending() { test -z "$(find "$1" -name '.pending.*' -print)"; }
 
-bash ./excel2dmn-sandbox.sh init --build
-image=$(docker --context "$context" image inspect --format '{{.Id}}' excel2dmn-sandbox:local | tr -d '\r')
+if [ "$setup" = build ]; then
+  # Recheck just before init to avoid knowingly overwriting an existing user tag.
+  if docker --context "$context" image inspect "$tag" >/dev/null 2>&1; then
+    echo 'Local tag appeared during setup; do not overwrite it. Retry.' >&2; exit 2
+  fi
+  bash ./excel2dmn-sandbox.sh init --build
+else
+  echo 'Existing default tag preserved; testing isolated local build + init --local-image.'
+  docker --context "$context" build --tag "$tag" .
+  bash ./excel2dmn-sandbox.sh init --local-image "$tag"
+fi
+image=$(docker --context "$context" image inspect --format '{{.Id}}' "$tag" | tr -d '\r')
 grep -Fq "EXCEL2DMN_SANDBOX_IMAGE=$image" .env
 echo "Image: $image"
 cp test/fixtures/shipping_rates_DMN.xlsx "input/Shipping Rates.xlsx"
@@ -160,5 +177,6 @@ console.log("Runtime: non-root, no effective caps, no-new-privs, network isolate
 grep -Fq 'sandbox checks passed' output/security-probe.txt
 test "$(sha256 "input/Shipping Rates.xlsx")" = "$original"
 test "$(sha256 sandbox.config.json)" = "$config"
-echo "RESULT: PASS $host $candidate"
+echo "RESULT: PASS $host $candidate setup=$setup"
+if [ "$setup" = local-image ]; then echo "LIMITATION: init --build not exercised because the user already had the fixed default image tag."; fi
 echo "Report and synthetic test kit retained at $work; no unrelated files or images removed."
