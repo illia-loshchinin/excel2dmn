@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # for npm provenance
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       hashes: ${{ steps.hash.outputs.hashes }}
@@ -30,24 +29,26 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: refs/tags/${{ steps.tag.outputs.tag }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Node 24 bundles npm 11 (trusted publishing needs npm >= 11.5.1), so npm itself
           # is not upgraded with an unpinned `npm install -g npm@latest`.
           node-version: 24
           check-latest: true # never fall back to an early 24.x cached on the runner
-          registry-url: https://registry.npmjs.org
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - run: npm run lint && npm test
-      # Publishing a tarball skips prepublishOnly, so generate its notices file here.
-      - run: npm run licenses:notices
-      - run: npm pack
-      # OIDC trusted publishing: no token needed, provenance is generated automatically.
-      # Publishing the packed tarball keeps the npm package byte-identical to the release asset.
-      - if: github.event_name == 'push'
-        run: npm publish ./excel2dmn-*.tgz --access public
+      - name: Verify the npm package before publishing
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -f scripts/pack-release.js ]]; then
+            # Rebuild historical assets from tags predating the packaging check.
+            npm run licenses:notices
+            npm pack
+          else
+            npm run pack:release
+          fi
       - id: hash
         run: echo "hashes=$(sha256sum excel2dmn-*.tgz | base64 -w0)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -56,8 +57,39 @@ jobs:
           path: excel2dmn-*.tgz
           if-no-files-found: error
 
-  release:
+  publish:
     needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+      - name: Verify the single archive against the build digest
+        env:
+          HASHES: ${{ needs.build.outputs.hashes }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="excel2dmn-${TAG#v}.tgz"
+          test -f "$archive"
+          test "$(sha256sum "$archive" | base64 -w0)" = "$HASHES"
+      - if: github.event_name == 'push'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          check-latest: true
+          package-manager-cache: false
+          registry-url: https://registry.npmjs.org
+      - if: github.event_name == 'push'
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: npm publish "./excel2dmn-${TAG#v}.tgz" --access public --ignore-scripts --provenance
+
+  release:
+    needs: [build, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload the tarball

@@ -1,9 +1,10 @@
 # Independent security review — excel2dmn
 
-This prompt is given, unchanged, to two independent reviewers (a Claude Code
-agent and OpenAI Codex). Each works alone, without seeing the other's output,
-so that the two reports can be compared afterwards. Keep to the output format
-below so that the comparison is mechanical.
+For a future cross-model comparison, give this prompt unchanged to two independent
+reviewers (for example, Claude Code and OpenAI Codex). Each works alone, without
+seeing the other's output, so that the two reports can be compared afterwards.
+This is a review protocol, not evidence that either reviewer has run. Keep to
+the output format below so that the comparison is mechanical.
 
 ---
 
@@ -29,11 +30,10 @@ or quality review.
    they send, and what they get. If you cannot construct one, it is not a
    finding — at most a hardening note.
 3. **Verify the documented claims, do not trust them.** `SECURITY.md` states a
-   threat model (no network access, FEEL is never evaluated, no `eval` /
-   `new Function` / `child_process` / dynamic `require`, output filenames are
-   sanitized to `[A-Z0-9_]`, prototype-pollution guard in the config merge).
-   Check each claim against the code and report any that are false or only
-   partially true.
+   threat model covering local conversion, FEEL parsing, configurable output
+   paths, diagnostics, configuration merge and Docker isolation. Check each
+   claim against the current code, distinguish conversion from build and test
+   tooling, and report any claim that is false or only partially true.
 4. **Respect the threat model, then go one step past it.** Rate severity for the
    documented use (local operator converting their own or received files).
    Separately note issues that become serious if the library is embedded in a

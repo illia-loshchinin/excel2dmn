@@ -16,6 +16,7 @@ Thumbs.db
 
 # Generated (regenerate via: npm run licenses:notices)
 THIRD-PARTY-NOTICES.txt
+/excel2dmn-*.tgz
 coverage/
 
 # Local Docker Sandbox settings, input and results

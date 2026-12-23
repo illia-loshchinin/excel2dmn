@@ -7,7 +7,7 @@ a private working directory and an output directory controlled by the operator. 
 workbooks and DMN files before deploying the resulting business rules.
 
 - Conversion and import run locally. Dependency installation, CI, publishing and engine tests
-  have separate requirements. The Node.js test harness launches Maven as a subprocess.
+  have separate requirements. Build tooling and the Node.js test harness launch subprocesses.
 - The converter parses FEEL syntax without evaluating it. A downstream decision engine evaluates
   the resulting rules. A passing syntax check cannot establish business correctness.
 - The default configuration sanitizes decision IDs. Operators can change the ID policy, filename
@@ -15,8 +15,9 @@ workbooks and DMN files before deploying the resulting business rules.
   configured directory. Keep that directory free of untrusted links and concurrent writers.
 - Configuration is validated against a schema. The merge skips reserved keys when traversing
   objects. Keep configuration files and regular expressions under operator control.
-- Diagnostics are opt-in local files. Choose a new destination. Inspect messages, labels,
-  identifiers and configuration values before sharing a bundle. They can contain sensitive data.
+- Diagnostics are opt-in local files created exclusively with owner-only permissions where supported.
+  Choose a new destination. Inspect messages, labels, identifiers and configuration values
+  before sharing a bundle. They can contain sensitive data.
 
 ## Received files and hosted use
 
