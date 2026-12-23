@@ -311,6 +311,8 @@ Camunda 7 names collide (`A + B`, both with output `score`), a name two decision
 cycle. A literal decision may return a function (`function(x) x * 0.9`); calling it
 (`discountFn(amount)`) links the two on Camunda 8, and is an error on Camunda 7, whose engine
 passes the function on but evaluates its call to `null`. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
+Import rejects a name rewrite that would capture a local or existing free reference, or whose
+required decision provider is ambiguous, before writing the workbook.
 
 ---
 

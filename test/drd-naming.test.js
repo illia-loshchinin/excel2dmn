@@ -2,7 +2,7 @@
 // covers the same behavior through the CLI; these run in the test process so coverage sees them.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { join } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { convert, importDmn, loadConfig } from '../src/index.js';
 import { feelNames, feelRefs, spliceText } from '../src/feel-validate.js';
 import { decisionSheet, readWorkbook, tempDir, writeWorkbook } from './e2e/helpers.js';
@@ -164,6 +164,14 @@ describe('linking and the Camunda 7 rewrite', () => {
     expect(ok.xml('LIT.dmn')).toMatch(/<text>for x in \[net\] return x<\/text>/);
   });
 
+  it('rejects a free Camunda 7 output alias instead of rewriting into it', async () => {
+    const r = await run({
+      'Price DMN': table('PRICE', ['k'], ['net']),
+      'Lit DMN': literal('LIT', 'v', 'PRICE + net'),
+    });
+    expect(r.errors).toMatch(/referred to by its id: write 'PRICE'/);
+  });
+
   it('prefers the id over an equal output name of another decision', async () => {
     const r = await run({
       'Price DMN': table('PRICE', ['k'], ['net']),
@@ -285,6 +293,34 @@ describe('import writes references the workbook way', () => {
           '</definitions>',
       ),
     ).rejects.toThrow(/captured by local name 'PRICE'/);
+  });
+
+  it('refuses import without creating or replacing its output file', async () => {
+    const xml =
+      HEAD() +
+      dmnTable('price', 'k', ['net']) +
+      dmnTable('Use', 'for PRICE in [1, 2] return net', ['r'], ['price']) +
+      '</definitions>';
+    const path = join(tmp.dir, 'in.xlsx');
+    await expect(imported(xml)).rejects.toThrow(/captured by local name 'PRICE'/);
+    expect(existsSync(path)).toBe(false);
+    writeFileSync(path, 'existing content');
+    await expect(imported(xml)).rejects.toThrow(/captured by local name 'PRICE'/);
+    expect(readFileSync(path, 'utf8')).toBe('existing content');
+  });
+
+  it('preserves a safe Camunda 8 multi-output path and rejects capture of its head', async () => {
+    const xml = (input) =>
+      HEAD(' modeler:executionPlatform="Camunda Cloud"') +
+      dmnTable('price', 'k', ['net', 'tax']) +
+      dmnTable('Use', input, ['r'], ['price']) +
+      '</definitions>';
+    const r = await imported(xml('price.net + price.tax'));
+    expect(r.warnings).toEqual([]);
+    expect(r.inputRow('Use')).toContain('PRICE.net + PRICE.tax');
+    await expect(imported(xml('for PRICE in [1, 2] return price.net'))).rejects.toThrow(
+      /captured by local name 'PRICE'/,
+    );
   });
 
   it('rejects capture in a Camunda 8 id normalization', async () => {

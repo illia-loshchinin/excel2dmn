@@ -210,7 +210,9 @@ conversion withholds all selected sheets until parsing succeeds.
 **Import.** `import` reads decision tables and literal expressions (one sheet each) and keeps the
 requirements implicitly. A reference to a required decision is written the workbook way: a
 Camunda 7 source's output names become `ID` / `ID.output`, and an id that changes on conversion
-(`identity.sanitizeId`, `idCase`) is written as the id the sheet will get. It warns when a requirement of the source cannot be derived again from
+(`identity.sanitizeId`, `idCase`) is written as the id the sheet will get. Import rejects a rewrite
+that would capture a local or existing free reference, or has ambiguous required decision
+providers, before creating or replacing the output workbook. It warns when a requirement of the source cannot be derived again from
 the names (or a new one would be), when re-conversion would reject a reference, and for each DRG
 element it leaves out (input data, BKMs, knowledge sources, decision services, other decision
 logic).
