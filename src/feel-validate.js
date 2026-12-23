@@ -7,12 +7,28 @@ export function analyzeFeel(text, unit /* 'unary' | 'expression' */) {
   const tree = unit === 'unary' ? parseUnaryTests(text) : parseExpression(text);
   const kinds = new Set();
   let hasError = false;
+  let errorOffset = null;
   const cursor = tree.cursor();
   do {
-    if (cursor.type.isError) hasError = true;
+    if (cursor.type.isError) {
+      hasError = true;
+      if (errorOffset === null) errorOffset = cursor.from;
+    }
     if (/Literal$|^Wildcard$|^VariableName$/.test(cursor.type.name)) kinds.add(cursor.type.name);
   } while (cursor.next());
-  return { kinds, hasError, tree };
+  return { kinds, hasError, tree, errorOffset };
+}
+
+/** Position of the first parse error, relative to the trimmed FEEL cell text. */
+function syntaxErrorAt(text, offset) {
+  const pos = [...text.slice(0, offset)].length + 1;
+  return `invalid FEEL syntax at character ${pos}${offset === text.length ? ' (end of expression)' : ''}`;
+}
+
+/** Syntax-only validation; does not execute FEEL. */
+export function feelSyntaxError(text, unit) {
+  const { hasError, errorOffset } = analyzeFeel(text, unit);
+  return hasError ? syntaxErrorAt(text, errorOffset) : null;
 }
 
 /** Literal node kinds, keyed to the value family they denote. */
@@ -123,8 +139,8 @@ export function validateEntry(text, typeRef, unit, cfg, { literalDecision = fals
   if (text === '' || (unit === 'unary' && text === '-')) return null; // wildcard / irrelevant
   const syntaxOnly = new Set(cfg.types.syntaxOnly);
   const isAny = isAnyType(typeRef, cfg);
-  const { hasError, tree } = analyzeFeel(text, unit);
-  if (hasError) return 'invalid FEEL syntax';
+  const { hasError, tree, errorOffset } = analyzeFeel(text, unit);
+  if (hasError) return syntaxErrorAt(text, errorOffset);
   if (isAny || syntaxOnly.has(typeRef)) return null; // syntax-only types
   const numeric = new Set(cfg.types.numeric || ['number']);
   const family = numeric.has(typeRef) ? 'number' : typeRef;

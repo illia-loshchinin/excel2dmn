@@ -1,11 +1,12 @@
 // FEEL in input expressions (the technical-name row) and in rule cells — spec §3b, §6.4.
 import { describe, it, expect } from 'vitest';
 import ExcelJS from 'exceljs';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseWorkbook, buildDmn, reparse, loadConfig } from '../src/index.js';
 import { validateEntry, feelNames } from '../src/feel-validate.js';
+import { runCli, tempDir, writeWorkbook, decisionSheet } from './e2e/helpers.js';
 
 const cfg = loadConfig({});
 
@@ -85,6 +86,52 @@ describe('input expressions', () => {
     const c = loadConfig({ overrides: { validation: { feel: { mode: 'off' } } } });
     await expect(parseWorkbook(path, c)).resolves.toHaveLength(1);
   });
+});
+
+describe('CLI FEEL syntax diagnostics', () => {
+  it.each(['camunda7', 'camunda8'])(
+    'reports all malformed cells and keeps valid independent sheets on %s',
+    async (platform) => {
+      const dir = tempDir('feel-cli-');
+      try {
+        const bad = table(
+          [['amount * * 1', 'integer']],
+          [['> 5 >', 'if true then']],
+          [['res', 'integer']],
+        );
+        const literal = decisionSheet(
+          [
+            { marker: 'id', name: 'LIT_BAD' },
+            { marker: 'expression', name: 'v', type: 'integer' },
+          ],
+          [[null, 'amount +']],
+        );
+        const good = table([['amount', 'integer']], [['> 5', '"ok"']]);
+        good[1][1] = 'VALID';
+        await writeWorkbook(join(dir.dir, 'syntax-check.xlsx'), {
+          'Bad DMN': bad,
+          'Literal DMN': literal,
+          'Good DMN': good,
+        });
+        const r = runCli(['syntax-check.xlsx', '--platform', platform, '--out-dir', 'out'], {
+          cwd: dir.dir,
+        });
+        expect(r.code).toBe(1);
+        expect(r.stderr).toContain('syntax-check.xlsx');
+        expect(r.stderr).toMatch(
+          /\[Bad DMN!C2\].*input expression.*invalid FEEL syntax at character \d+/,
+        );
+        expect(r.stderr).toMatch(/\[Bad DMN!C5\].*input.*invalid FEEL syntax at character \d+/);
+        expect(r.stderr).toMatch(/\[Bad DMN!D5\].*output.*invalid FEEL syntax at character \d+/);
+        expect(r.stderr).toMatch(
+          /\[Literal DMN!B5\].*expression.*invalid FEEL syntax at character \d+/,
+        );
+        expect(readdirSync(join(dir.dir, 'out'))).toEqual(['VALID.dmn']);
+      } finally {
+        dir.cleanup();
+      }
+    },
+  );
 });
 
 describe('FEEL in rule cells', () => {

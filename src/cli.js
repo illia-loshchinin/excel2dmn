@@ -1,6 +1,6 @@
 // Command-line interface. Spec §7.
 import { Command, Option } from 'commander';
-import { dirname, normalize, resolve } from 'node:path';
+import { basename, dirname, normalize, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
@@ -119,7 +119,7 @@ async function runConvert(input, opts, state) {
 
   if (problems.length) {
     for (const p of problems) {
-      console.error(`\n✗ ${p.sheet}:`);
+      console.error(`\n✗ ${p.sheet}: (${basename(inputPath)})`);
       console.error(p.error instanceof ConversionError ? p.error.message : `  ${p.error.message}`);
     }
     process.exitCode = 1;
