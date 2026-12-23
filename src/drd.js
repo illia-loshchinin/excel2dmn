@@ -135,6 +135,13 @@ export function linkModels(models, cfg) {
             targets = validTargets;
           }
           if (!targets.length) continue;
+          if (r.inFilter || (r.inForReturn && r.name === 'partial')) {
+            issues.get(model).push({
+              message: `${ref.what}: '${r.name}' may be an implicit local name rather than a decision reference — qualify a filter field with item or avoid this ambiguous name`,
+              location: ref.location,
+            });
+            continue;
+          }
           if (targets.length > 1) {
             issues.get(model).push({
               message: `${ref.what} refers to '${r.name}', which names more than one decision (${targets.map((t) => `'${t.id}'`).join(', ')}) — rename one of them`,
@@ -150,7 +157,11 @@ export function linkModels(models, cfg) {
           }
           if (!c7) continue;
           // `bound`: the local names (iterators, parameters, context keys) in scope here.
-          if (c7.text !== r.name && r.bound?.has(c7.text) && cfg.platform !== 'camunda8') {
+          if (
+            c7.text !== r.name &&
+            (r.bound?.has(c7.text) || (r.inForReturn && c7.text === 'partial')) &&
+            cfg.platform !== 'camunda8'
+          ) {
             issues.get(model).push({
               message: `${ref.what}: on Camunda 7 the result of decision '${targets[0].id}' is named '${c7.text}', which the local name '${c7.text}' here would hide — rename the local name`,
               location: ref.location,
@@ -383,6 +394,10 @@ export function toWorkbookNames(models, cfg, platform) {
         if (providers.length !== 1)
           fail(`reference '${r.name}' has ambiguous required decision providers`);
         const { base, text: replacement, provider } = providers[0];
+        if (r.inFilter || (r.inForReturn && (r.name === 'partial' || base === 'partial')))
+          fail(
+            `reference '${r.name}' may be an implicit local name — qualify a filter field with item or avoid this ambiguous name`,
+          );
         const other = targets.get(base);
         if (other && other !== provider)
           fail(`required decisions '${other}' and '${provider}' both map to '${base}'`);

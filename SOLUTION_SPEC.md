@@ -213,7 +213,10 @@ requirements implicitly. A reference to a required decision is written the workb
 Camunda 7 source's output names become `ID` / `ID.output`, and an id that changes on conversion
 (`identity.sanitizeId`, `idCase`) is written as the id the sheet will get. Import rejects a rewrite
 that would capture a local or existing free reference, or has ambiguous required decision
-providers, before creating or replacing the output workbook. It warns when a requirement of the source cannot be derived again from
+providers, before creating or replacing the output workbook. Both linking and import reject
+matching decision names in filter predicates where implicit context fields can shadow names;
+qualify a local field with `item.field`. Implicit `partial` in a for-return body is likewise
+protected against decision-name rewrites. It warns when a requirement of the source cannot be derived again from
 the names (or a new one would be), when re-conversion would reject a reference, and for each DRG
 element it leaves out (input data, BKMs, knowledge sources, decision services, other decision
 logic).
