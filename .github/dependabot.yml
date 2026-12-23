@@ -15,8 +15,18 @@ updates:
         patterns: ['github/codeql-action*']
   # The Camunda engines the engine check evaluates against (test/engine).
   - package-ecosystem: maven
-    directories: [/test/engine/camunda7, /test/engine/camunda8]
+    directory: /test/engine/camunda7
     schedule: { interval: weekly }
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 1
     groups:
-      engines: { patterns: ['*'] }
+      camunda-seven: { patterns: ['*'] }
+  # Isolate C8 Jackson updates so incompatible minor upgrades do not block
+  # all other engine updates. Do not ignore them: security updates stay visible.
+  - package-ecosystem: maven
+    directory: /test/engine/camunda8
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 2
+    groups:
+      camunda-eight:
+        patterns: ['*']
+        exclude-patterns: ['com.fasterxml.jackson.core:jackson-databind']

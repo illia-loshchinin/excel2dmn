@@ -13,7 +13,7 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <zeebe.version>8.10.13</zeebe.version>
+    <zeebe.version>8.10.14</zeebe.version>
   </properties>
 
   <dependencies>
@@ -25,17 +25,18 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
-      <version>2.22.1</version>
+      <!-- Keep the minor aligned with the Jackson Scala module bundled by Zeebe. -->
+      <version>2.22.4</version>
     </dependency>
     <dependency>
       <groupId>org.msgpack</groupId>
       <artifactId>jackson-dataformat-msgpack</artifactId>
-      <version>0.9.8</version>
+      <version>0.9.12</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
       <artifactId>slf4j-nop</artifactId>
-      <version>2.0.16</version>
+      <version>2.0.20</version>
     </dependency>
   </dependencies>
 
@@ -44,7 +45,7 @@
       <plugin>
         <groupId>org.codehaus.mojo</groupId>
         <artifactId>exec-maven-plugin</artifactId>
-        <version>3.5.0</version>
+        <version>3.8.0</version>
         <configuration>
           <executable>java</executable>
           <!-- exit 1 = a case failed; run.mjs reads that from the output, so Maven prints no stack trace -->
