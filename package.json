@@ -76,7 +76,7 @@
   "devDependencies": {
     "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.16.0",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "license-checker": "^25.0.1",
     "prettier": "^3.10.2",
     "vitest": "^5.1.2"
