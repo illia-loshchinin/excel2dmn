@@ -312,7 +312,9 @@ cycle. A literal decision may return a function (`function(x) x * 0.9`); calling
 (`discountFn(amount)`) links the two on Camunda 8, and is an error on Camunda 7, whose engine
 passes the function on but evaluates its call to `null`. `import` of a Camunda 7 DMN writes the references back the Camunda 8 way.
 Import rejects a name rewrite that would capture a local or existing free reference, or whose
-required decision provider is ambiguous, before writing the workbook.
+required decision provider is ambiguous, before writing the workbook. Matching unqualified names
+inside filter predicates can refer to an implicit item field; linking or import rejects that
+ambiguity. Use `item.field` for the local field.
 
 ---
 

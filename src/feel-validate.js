@@ -207,7 +207,7 @@ function freeVariables(text, unit) {
  * when a literal decision's result is that function. Local names are not references. Empty when
  * the text does not parse.
  * @returns {Array<{name:string, from:number, to:number, call:boolean, bound:Set<string>,
- *   member: null | {name:string, to:number}}>}
+ *   inFilter:boolean, inForReturn:boolean, member: null | {name:string, to:number}}>}
  */
 export function feelRefs(text, unit) {
   const refs = [];
@@ -218,7 +218,23 @@ export function feelRefs(text, unit) {
       const pn = parent.getChild('PathName');
       if (pn) member = { name: text.slice(pn.from, pn.to), to: pn.to };
     }
+    // Filter predicates have an implicit scope: a context item's keys may shadow globals.
+    // The returned partial results are also implicitly scoped inside a for expression.
+    let inFilter = false;
+    let inForReturn = false;
+    for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
+      if (ancestor.name === 'FilterExpression') {
+        const open = ancestor.getChild('[');
+        if (open && node.from >= open.to) inFilter = true;
+      }
+      if (ancestor.name === 'ForExpression') {
+        const body = ancestor.getChild('return');
+        if (body && node.from >= body.to) inForReturn = true;
+      }
+    }
     refs.push({
+      inFilter,
+      inForReturn,
       name: text.slice(node.from, node.to),
       from: node.from,
       to: node.to,

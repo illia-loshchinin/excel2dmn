@@ -121,6 +121,39 @@ const discount = {
   ],
 };
 
+// Explicit item paths avoid ambiguous filter-local names while PRICE is linked outside.
+const filterFields = {
+  id: 'FILTERED',
+  overrides: { drd: { autoLink: true } },
+  sheets: {
+    'Price DMN': decisionSheet(
+      [
+        { marker: 'id', name: 'PRICE' },
+        { marker: 'input', name: 'k', type: 'integer' },
+        { marker: 'output', name: 'net', type: 'integer' },
+      ],
+      [[null, '-', '2']],
+    ),
+    'Filtered DMN': decisionSheet(
+      [
+        { marker: 'policy', name: 'FIRST' },
+        { marker: 'id', name: 'FILTERED' },
+        {
+          marker: 'input',
+          name: 'PRICE + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])',
+          type: 'integer',
+        },
+        { marker: 'output', name: 'result', type: 'string' },
+      ],
+      [
+        [null, null, '3', '"ok"'],
+        [null, null, '-', '"wrong"'],
+      ],
+    ),
+  },
+  cases: [{ name: 'qualified filter field and required decision', input: { k: 1 }, result: 'ok' }],
+};
+
 function feel(platform) {
   // Camunda 7 binds the computed input to a named variable. Zeebe uses the FEEL placeholder.
   const c7 = platform === 'camunda7';
@@ -156,6 +189,7 @@ export async function roundTripEntries(dir, platform) {
   for (const { id, sheets, overrides, cases } of [
     shipping,
     limits,
+    filterFields,
     // Camunda 7 cannot call a function another decision returns: the converter refuses it there.
     ...(platform === 'camunda8' ? [discount] : []),
     feel(platform),

@@ -172,6 +172,28 @@ describe('linking and the Camunda 7 rewrite', () => {
     expect(r.errors).toMatch(/referred to by its id: write 'PRICE'/);
   });
 
+  it('rejects uncertain implicit filter fields and keeps explicitly qualified ones local', async () => {
+    const sheets = (text) => ({
+      'Price DMN': table('PRICE', ['k'], ['net']),
+      'Lit DMN': literal('LIT', 'v', text),
+    });
+    for (const platform of ['camunda7', 'camunda8']) {
+      const bad = await run(sheets('count([{ PRICE:1 },{ PRICE:2 }][PRICE > 1])'), platform);
+      expect(bad.errors).toMatch(/implicit local name/);
+      const good = await run(
+        sheets('PRICE + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])'),
+        platform,
+      );
+      expect(good.errors).toBe('');
+      expect(good.xml('LIT.dmn')).toContain('item.PRICE');
+    }
+    const partial = await run({
+      'Price DMN': table('PRICE', ['k'], ['partial']),
+      'Lit DMN': literal('LIT', 'v', 'sum(for x in [1,2] return PRICE)'),
+    });
+    expect(partial.errors).toMatch(/local name 'partial'/);
+  });
+
   it('prefers the id over an equal output name of another decision', async () => {
     const r = await run({
       'Price DMN': table('PRICE', ['k'], ['net']),
@@ -364,6 +386,17 @@ describe('import writes references the workbook way', () => {
     );
     expect(r.warnings).toEqual([]);
     expect(r.inputRow('Use')).toContain('for PRICE in [PRICE] return PRICE');
+  });
+
+  it('rejects an ambiguous implicit filter name during import', async () => {
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('price', 'k', ['net']) +
+          dmnTable('Use', 'count([{ net:1 },{ net:2 }][net > 1])', ['r'], ['price']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/implicit local name/);
   });
 
   it('keeps a typeRef declared on the literal expression itself', async () => {
