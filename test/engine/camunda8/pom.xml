@@ -25,7 +25,8 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
-      <version>2.23.1</version>
+      <!-- Keep the minor aligned with the Jackson Scala module bundled by Zeebe. -->
+      <version>2.22.4</version>
     </dependency>
     <dependency>
       <groupId>org.msgpack</groupId>
