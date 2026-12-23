@@ -131,8 +131,18 @@ const filterFields = {
         { marker: 'id', name: 'PRICE' },
         { marker: 'input', name: 'k', type: 'integer' },
         { marker: 'output', name: 'net', type: 'integer' },
+        { marker: 'output', name: 'tax', type: 'integer' },
       ],
-      [[null, '-', '2']],
+      [[null, '-', '2', '4']],
+    ),
+    'Fee DMN': decisionSheet(
+      [
+        { marker: 'id', name: 'FEE' },
+        { marker: 'input', name: 'k', type: 'integer' },
+        { marker: 'output', name: 'fee', type: 'integer' },
+        { marker: 'output', name: 'tip', type: 'integer' },
+      ],
+      [[null, '-', '3', '5']],
     ),
     'Filtered DMN': decisionSheet(
       [
@@ -140,18 +150,20 @@ const filterFields = {
         { marker: 'id', name: 'FILTERED' },
         {
           marker: 'input',
-          name: 'PRICE + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])',
+          name: 'PRICE.net + FEE.fee + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])',
           type: 'integer',
         },
         { marker: 'output', name: 'result', type: 'string' },
       ],
       [
-        [null, null, '3', '"ok"'],
+        [null, null, '6', '"ok"'],
         [null, null, '-', '"wrong"'],
       ],
     ),
   },
-  cases: [{ name: 'qualified filter field and required decision', input: { k: 1 }, result: 'ok' }],
+  cases: [
+    { name: 'qualified filter field and disjoint required exports', input: { k: 1 }, result: 'ok' },
+  ],
 };
 
 function feel(platform) {

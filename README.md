@@ -314,7 +314,8 @@ passes the function on but evaluates its call to `null`. `import` of a Camunda 7
 Import rejects a name rewrite that would capture a local or existing free reference, or whose
 required decision provider is ambiguous, before writing the workbook. Matching unqualified names
 inside filter predicates can refer to an implicit item field; linking or import rejects that
-ambiguity. Use `item.field` for the local field.
+ambiguity. Use `item.field` for the local field. For Camunda 7, all exports from direct and transitive required
+decisions must have distinct names, including exports that the consumer never references.
 
 ---
 

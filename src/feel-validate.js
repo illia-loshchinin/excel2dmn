@@ -48,13 +48,30 @@ function operands(node) {
  * - `{ kind: 'expression' }` — anything else: `?`, function calls, arithmetic, paths,
  *   comparisons against a variable (`> limit`), `if`/`some`/`for`, ….
  */
-function classify(node) {
+function literalKind(node, text) {
+  if (LITERAL_KIND[node.name]) return LITERAL_KIND[node.name];
+  // Parser versions may represent a signed numeric constant as unary arithmetic.
+  // Distinguish it from calculations (even those with entirely literal operands).
+  if (node.name === 'ArithmeticExpression') {
+    const parts = children(node);
+    if (
+      parts.length === 2 &&
+      parts[0].name === 'ArithOp' &&
+      ['+', '-'].includes(text.slice(parts[0].from, parts[0].to)) &&
+      parts[1].name === 'NumericLiteral'
+    )
+      return 'number';
+  }
+  return null;
+}
+
+function classify(node, text) {
   if (node.name === 'VariableName') return { kind: 'name' };
-  if (LITERAL_KIND[node.name]) return { kind: 'literal', literals: [LITERAL_KIND[node.name]] };
+  const kind = literalKind(node, text);
+  if (kind) return { kind: 'literal', literals: [kind] };
   if (node.name === 'SimplePositiveUnaryTest') {
-    const ops = operands(node);
-    if (ops.length && ops.every((o) => LITERAL_KIND[o.name]))
-      return { kind: 'literal', literals: ops.map((o) => LITERAL_KIND[o.name]) };
+    const literals = operands(node).map((o) => literalKind(o, text));
+    if (literals.length && literals.every(Boolean)) return { kind: 'literal', literals };
   }
   return { kind: 'expression' };
 }
@@ -115,7 +132,7 @@ export function validateEntry(text, typeRef, unit, cfg, { literalDecision = fals
   if (!msg) return null;
   const allowExpressions = cfg.types[family]?.allowExpressions !== false;
   for (const node of topItems(tree, unit)) {
-    const item = classify(node);
+    const item = classify(node, text);
     const itemText = text.slice(node.from, node.to);
     if (item.kind === 'name') {
       if (!allowExpressions || (family !== 'number' && !literalDecision))
@@ -284,7 +301,7 @@ export function stringOutputShape(text) {
   if (hasError) return 'raw';
   const [node] = topItems(tree, 'expression');
   if (!node) return 'raw';
-  const item = classify(node);
+  const item = classify(node, text);
   if (item.kind === 'name') return 'raw';
   if (item.kind === 'literal')
     return item.literals.every((k) => k === 'string' || k === 'null') ? 'literal' : 'raw';

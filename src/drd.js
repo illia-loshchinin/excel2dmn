@@ -16,11 +16,6 @@
 import { feelRefs, spliceText } from './feel-validate.js';
 import { toNcNameId } from './ids.js';
 
-/** The names a decision's result puts into a requiring decision's context on Camunda 7. */
-function exportedNames(d) {
-  return d.literalExpression ? [d.literalExpression.variable] : d.outputs.map((o) => o.name);
-}
-
 /** Who provides a name: a decision by its id, a table by an output, a literal by its variable. */
 function providers(decisions) {
   const byName = new Map();
@@ -116,7 +111,6 @@ export function linkModels(models, cfg) {
     const names = providers(decisions);
     for (const model of models) {
       const self = model.decisions[0];
-      const used = []; // Camunda 7 names written into this decision, checked below
       const texts = { inputs: {} };
       for (const ref of references(model)) {
         const edits = [];
@@ -168,7 +162,6 @@ export function linkModels(models, cfg) {
             });
             continue;
           }
-          used.push({ name: c7.text, target: targets[0], ref });
           edits.push({ from: r.from, to: c7.to, text: c7.text });
         }
         if (edits.length) {
@@ -177,28 +170,23 @@ export function linkModels(models, cfg) {
           else texts.inputs[ref.at] = text;
         }
       }
-      // Camunda 7 puts every output of every required decision into this decision's context,
-      // referenced or not: a rewritten name another required decision also exports would
-      // resolve to either one.
-      if (cfg.platform !== 'camunda8') {
-        const reported = new Set();
-        for (const u of used)
-          for (const id of requires.get(self.id)) {
-            const rival = byId.get(id).decisions[0];
-            if (rival === u.target || !exportedNames(rival).includes(u.name)) continue;
-            const pair = [u.target, rival].sort(
-              (a, b) => decisions.indexOf(a) - decisions.indexOf(b),
-            );
-            const key = `${pair[0].id} ${pair[1].id} ${u.name}`;
-            if (reported.has(key)) continue;
-            reported.add(key);
-            issues.get(model).push({
-              message: `${u.ref.what}: on Camunda 7 the results of decisions '${pair[0].id}' and '${pair[1].id}' would both be named '${u.name}' — rename one of the outputs`,
-              location: u.ref.location,
-            });
-          }
-      }
       rewrites.set(self.id, texts);
+    }
+    if (cfg.platform !== 'camunda8') {
+      // C7 evaluates the entire required decision tree into one accumulating variable map.
+      // Even unused and transitive exports can shadow an earlier dependency's result.
+      for (const model of models) {
+        const d = model.decisions[0];
+        for (const { name, first, second } of camunda7ExportConflicts(
+          d.id,
+          (id) => byId.get(id)?.decisions[0],
+          (id) => requires.get(id),
+        ))
+          issues.get(model).push({
+            message: `on Camunda 7 the results of decisions '${first}' and '${second}' would both be named '${name}' — rename one of the outputs`,
+            location: references(model)[0]?.location,
+          });
+      }
     }
     // A cycle cannot be evaluated: report it on each decision on it.
     for (const cycle of findCycles(requires))
@@ -231,6 +219,30 @@ export function linkModels(models, cfg) {
     };
   });
   return { groups };
+}
+
+/** Camunda 7 accumulates all ancestors' exports in one variable map during evaluation. */
+function camunda7ExportConflicts(rootId, getDecision, getRequires) {
+  const visited = new Set([rootId]);
+  const names = new Map();
+  const conflicts = [];
+  const visit = (id) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const dep = getDecision(id);
+    if (!dep) return;
+    for (const parent of getRequires(id) || []) visit(parent);
+    const exported = dep.literalExpression
+      ? [dep.literalExpression.variable]
+      : dep.outputs.map((o) => o.name);
+    for (const name of exported) {
+      const first = names.get(name);
+      if (first && first !== id) conflicts.push({ name, first, second: id });
+      else names.set(name, id);
+    }
+  };
+  for (const id of getRequires(rootId) || []) visit(id);
+  return conflicts;
 }
 
 /** Every cycle of the requirement graph, each as a list of decision ids (deterministic). */
@@ -350,6 +362,7 @@ function sheetId(id, cfg) {
  * Changes `models` in place.
  */
 export function toWorkbookNames(models, cfg, platform) {
+  const requiredById = new Map(models.map((m) => [m.decisions[0].id, m.__requires]));
   const byId = new Map(models.map((m) => [m.decisions[0].id, m.decisions[0]]));
   for (const m of models) {
     const d = m.decisions[0];
@@ -372,6 +385,17 @@ export function toWorkbookNames(models, cfg, platform) {
       }
     }
     if (!names.size) continue;
+    if (platform !== 'camunda8') {
+      const [conflict] = camunda7ExportConflicts(
+        d.id,
+        (id) => byId.get(id),
+        (id) => requiredById.get(id),
+      );
+      if (conflict)
+        throw new Error(
+          `Cannot import decision '${d.id}': reference '${conflict.name}' has ambiguous required decision providers ('${conflict.first}', '${conflict.second}')`,
+        );
+    }
     const expressions = d.literalExpression
       ? [d.literalExpression.text]
       : d.inputs.map((i) => i.expression);

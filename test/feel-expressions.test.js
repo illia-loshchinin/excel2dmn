@@ -142,6 +142,17 @@ describe('FEEL in rule cells', () => {
     expect(validateEntry('[1..10]', 'integer', 'unary', strict)).toBeNull();
   });
 
+  it('keeps signed numeric constants and ranges when expressions are disabled', () => {
+    const strict = loadConfig({ overrides: { types: { number: { allowExpressions: false } } } });
+    for (const text of ['-5', '+5', '-0.25', '+0.25'])
+      expect(validateEntry(text, 'integer', 'expression', strict)).toBeNull();
+    for (const text of ['> -5', '> +5', '[-5..0]', '[-5..+5]'])
+      expect(validateEntry(text, 'integer', 'unary', strict)).toBeNull();
+    for (const text of ['1 + 2', '-(1 + 2)', '-x'])
+      expect(validateEntry(text, 'integer', 'expression', strict)).toMatch(/allowExpressions/);
+    expect(validateEntry('+5', 'string', 'expression', strict)).toMatch(/quoted string/);
+  });
+
   it('converts a table with FEEL in cells and outputs on both platforms', async () => {
     const path = await workbook(
       table(
