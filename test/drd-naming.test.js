@@ -258,6 +258,77 @@ describe('import writes references the workbook way', () => {
     expect(r.inputRow('B')).toContain('PRICE + 1');
   });
 
+  it.each([
+    ['for PRICE in [1, 2] return net', ['net']],
+    ['for PRICE in [1, 2] return net', ['net', 'tax']],
+    ['{ PRICE: 1, r: net }.r', ['net']],
+  ])('refuses import rewriting %s when its target would be captured', async (input, outputs) => {
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('price', 'k', outputs) +
+          dmnTable('Use', input, ['r'], ['price']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/captured by local name 'PRICE'/);
+  });
+
+  it('rejects capture in an imported literal before writing the workbook', async () => {
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('price', 'k', ['net']) +
+          '<decision id="Use" name="Use"><informationRequirement id="ir">' +
+          '<requiredDecision href="#price"/></informationRequirement>' +
+          '<variable id="v" name="v" typeRef="Any"/><literalExpression id="le">' +
+          '<text>for PRICE in [1, 2] return net</text></literalExpression></decision>' +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/captured by local name 'PRICE'/);
+  });
+
+  it('rejects capture in a Camunda 8 id normalization', async () => {
+    await expect(
+      imported(
+        HEAD(' modeler:executionPlatform="Camunda Cloud"') +
+          dmnTable('price', 'k', ['net']) +
+          dmnTable('Use', 'for PRICE in [1, 2] return price', ['r'], ['price']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/captured by local name 'PRICE'/);
+  });
+
+  it('rejects collisions with existing free names or ambiguous providers', async () => {
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('price', 'k', ['net']) +
+          dmnTable('Use', 'net + PRICE', ['r'], ['price']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/conflict with existing reference 'PRICE'/);
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('A', 'k', ['net']) +
+          dmnTable('B', 'k', ['net']) +
+          dmnTable('Use', 'net', ['r'], ['A', 'B']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/ambiguous required decision providers/);
+  });
+
+  it('allows a binding introduced after a rewritten reference', async () => {
+    const r = await imported(
+      HEAD() +
+        dmnTable('price', 'k', ['net']) +
+        dmnTable('Use', 'for PRICE in [net] return PRICE', ['r'], ['price']) +
+        '</definitions>',
+    );
+    expect(r.warnings).toEqual([]);
+    expect(r.inputRow('Use')).toContain('for PRICE in [PRICE] return PRICE');
+  });
+
   it('keeps a typeRef declared on the literal expression itself', async () => {
     const r = await imported(
       HEAD() +

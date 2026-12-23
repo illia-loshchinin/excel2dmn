@@ -1,6 +1,7 @@
 // Command-line interface. Spec §7.
 import { Command, Option } from 'commander';
-import { resolve } from 'node:path';
+import { dirname, normalize, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { loadConfig } from './config.js';
@@ -10,6 +11,7 @@ import { writeTemplate } from './init-template.js';
 import { buildConfig, serializeConfig } from './init-config.js';
 import { formatAnalysis } from './analyze.js';
 import { ConversionError } from './errors.js';
+import { sameFile } from './same-file.js';
 import { sheetMatches } from './excel-to-json.js';
 
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
@@ -33,12 +35,33 @@ function fail(msg) {
 /** Write the opt-in diagnostics bundle; a failure here must never change the conversion's outcome. */
 function writeDiagnostics(target, inputPath, state, opts) {
   try {
-    if (target === inputPath) throw new Error('refusing to overwrite the input workbook');
-    const bundle = buildDiagnostics({ version, options: opts, ...state });
-    writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, 'utf8');
+    // Same file, not just the same string: a symlink or hard link to the workbook would destroy it.
+    if (sameFile(target, inputPath)) throw new Error('refusing to overwrite the input workbook');
+    const configPath = opts.config ?? 'excel2dmn.config.json';
+    if (sameFile(target, configPath)) throw new Error('refusing to overwrite the config');
+    if (opts.out && sameFile(target, opts.out)) throw new Error('refusing to overwrite the output');
+
+    // Node and the converter can report the supplied, normalized or absolute spelling.
+    const paths = [
+      [inputPath, '<input>'],
+      [configPath, '<config>'],
+      [opts.outDir ?? state.config?.output.outDir, '<out-dir>'],
+      [opts.out, '<out>'],
+      [dirname(inputPath), '<input-dir>'],
+      [process.cwd(), '<cwd>'],
+      [homedir(), '<home>'],
+    ]
+      .filter(([p]) => p)
+      .flatMap(([p, label]) =>
+        [...new Set([p, normalize(p), resolve(p)])].map((path) => [path, label]),
+      );
+    const bundle = buildDiagnostics({ version, options: opts, paths, ...state });
+    // The exclusive open protects existing files and dangling links even after the checks above.
+    writeFileSync(target, `${JSON.stringify(bundle, null, 2)}\n`, { flag: 'wx', mode: 0o600 });
     console.error(`diagnostics written to ${target} — review it before sharing`);
   } catch (err) {
-    console.error(`warning: could not write diagnostics: ${err.message}`);
+    const reason = err.code === 'EEXIST' ? 'target already exists, choose a new file' : err.message;
+    console.error(`warning: could not write diagnostics: ${reason}`);
   }
 }
 
@@ -88,6 +111,7 @@ async function runConvert(input, opts, state) {
   const failing = results
     .flatMap((r) => r.analysis?.findings ?? [])
     .filter((f) => (failOn === 'any' ? f.severity !== 'info' : f.severity === failOn));
+  state.analysisFailures = failOn !== 'none' ? failing.length : 0;
   if (failOn !== 'none' && failing.length) {
     console.error(`✗ analysis: ${failing.length} finding(s) at analysis.failOn "${failOn}"`);
     process.exitCode = 1;
@@ -263,7 +287,7 @@ export function buildProgram() {
     .option('--no-pretty', 'disable XML pretty-printing')
     .option(
       '--diagnostics <file>',
-      'write a local JSON bundle for bug reports (nothing is sent anywhere)',
+      'create a new local JSON file for bug reports (never overwrites an existing file)',
     )
     .action(convertAction);
 

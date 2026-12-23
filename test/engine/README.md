@@ -19,6 +19,10 @@ KEEP_ENGINE_FILES=1 npm run test:engine   # keep the generated .dmn files to ins
 Needs Java (17+; 21 for Camunda 8) and Maven. The first run downloads the engines from Maven
 Central. It is **not** part of `npm test`; CI runs it in the `Engine check` workflow.
 
+Each Java process prints one completion summary with the evaluated case count and failures.
+The runner checks that count against the nonempty manifest and fails on process errors,
+missing or inconsistent summaries, or any failed evaluation.
+
 ## Adding a case
 
 Edit `scenarios.mjs`. A scenario is a workbook described as data (`inputs`, `outputs`, `rules`,

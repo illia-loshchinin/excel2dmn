@@ -321,30 +321,64 @@ function sheetId(id, cfg) {
 export function toWorkbookNames(models, cfg, platform) {
   const byId = new Map(models.map((m) => [m.decisions[0].id, m.decisions[0]]));
   for (const m of models) {
+    const d = m.decisions[0];
     const names = new Map();
+    const add = (name, base, text, provider) =>
+      names.set(name, [...(names.get(name) || []), { base, text, provider }]);
     for (const id of m.__requires || []) {
-      const d = byId.get(id);
-      if (!d) continue;
-      const target = sheetId(d.id, cfg);
-      if (platform === 'camunda8') {
-        if (!d.literalExpression && target !== d.id) names.set(d.id, target);
-      } else if (!d.literalExpression) {
-        const outs = d.outputs.map((o) => o.name);
-        for (const o of outs) names.set(o, outs.length === 1 ? target : `${target}.${o}`);
+      const required = byId.get(id);
+      if (!required) continue;
+      const target = sheetId(required.id, cfg);
+      if (required.literalExpression) {
+        const name = required.literalExpression.variable;
+        add(name, name, name, required.id);
+      } else if (platform === 'camunda8') {
+        add(required.id, target, target, required.id);
+      } else {
+        const outs = required.outputs.map((o) => o.name);
+        for (const o of outs)
+          add(o, target, outs.length === 1 ? target : `${target}.${o}`, required.id);
       }
     }
     if (!names.size) continue;
-    const fix = (text) =>
-      spliceText(
-        text,
-        feelRefs(text, 'expression')
-          .filter((r) => names.has(r.name))
-          .map((r) => ({ from: r.from, to: r.to, text: names.get(r.name) })),
-      );
-    const d = m.decisions[0];
+    const expressions = d.literalExpression
+      ? [d.literalExpression.text]
+      : d.inputs.map((i) => i.expression);
+    const refs = expressions.map((text) => feelRefs(text, 'expression'));
+    const external = new Set(
+      refs
+        .flat()
+        .filter((r) => !names.has(r.name))
+        .map((r) => r.name),
+    );
+    const targets = new Map();
+    const fail = (message) => {
+      throw new Error(`Cannot import decision '${d.id}': ${message}`);
+    };
+    const fixes = expressions.map((text, i) => {
+      const edits = [];
+      for (const r of refs[i]) {
+        const providers = names.get(r.name);
+        if (!providers) continue;
+        if (providers.length !== 1)
+          fail(`reference '${r.name}' has ambiguous required decision providers`);
+        const { base, text: replacement, provider } = providers[0];
+        const other = targets.get(base);
+        if (other && other !== provider)
+          fail(`required decisions '${other}' and '${provider}' both map to '${base}'`);
+        targets.set(base, provider);
+        if (replacement === r.name) continue;
+        if (base !== r.name && r.bound?.has(base))
+          fail(`rewriting '${r.name}' as '${replacement}' would be captured by local name '${base}'`);
+        if (base !== r.name && external.has(base))
+          fail(`rewriting '${r.name}' as '${replacement}' would conflict with existing reference '${base}'`);
+        edits.push({ from: r.from, to: r.to, text: replacement });
+      }
+      return spliceText(text, edits);
+    });
     m.decisions[0] = d.literalExpression
-      ? { ...d, literalExpression: { ...d.literalExpression, text: fix(d.literalExpression.text) } }
-      : { ...d, inputs: d.inputs.map((i) => ({ ...i, expression: fix(i.expression) })) };
+      ? { ...d, literalExpression: { ...d.literalExpression, text: fixes[0] } }
+      : { ...d, inputs: d.inputs.map((i, k) => ({ ...i, expression: fixes[k] })) };
   }
   return models;
 }

@@ -1,26 +1,55 @@
 // Opt-in diagnostics bundle for bug reports (`convert --diagnostics <file>`).
 // Written only when asked, only to the path given, never sent anywhere. It records the tool and
 // runtime versions, which options were used, the non-default config, and what the conversion found.
-// It deliberately leaves out file paths, rule rows and cell values, but error and warning messages
-// can quote a cell, so the user should read it before attaching it to an issue.
+// Known paths are redacted. Messages can still quote cell values, so review before sharing.
 import { DEFAULT_CONFIG } from './config.js';
 import { diffConfig } from './init-config.js';
 
 export const DIAGNOSTICS_VERSION = 1;
 
-/** Config keys whose values are local paths, replaced so the bundle never leaks a directory name. */
-const PATH_KEYS = [['output', 'outDir']];
+/** Config keys that can contain local paths. */
+const PATH_KEYS = [
+  ['output', 'outDir'],
+  ['output', 'fileNameTemplate'],
+];
+
+// The config schema allows unknown keys. Never copy those into a support bundle.
+function knownConfig(config, defaults) {
+  const known = {};
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!Object.hasOwn(config, key)) continue;
+    known[key] =
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? knownConfig(config[key], value)
+        : config[key];
+  }
+  return known;
+}
 
 function redactConfig(config) {
-  const diff = diffConfig(DEFAULT_CONFIG, config);
+  const diff = diffConfig(DEFAULT_CONFIG, knownConfig(config, DEFAULT_CONFIG));
   for (const [section, key] of PATH_KEYS) if (diff[section]?.[key]) diff[section][key] = '<path>';
   return diff;
 }
 
-const problemList = (error) =>
+/** Match complete path components, so a relative directory like "a" cannot corrupt other words. */
+function pathRedactor(paths) {
+  const labels = new Map(paths.filter(([path]) => path && path !== '.' && path !== '..'));
+  if (!labels.size) return String;
+  const alternatives = [...labels.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((path) => path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const pattern = new RegExp(`(?<![\\w.-])(?:${alternatives.join('|')})(?![\\w.-])`, 'g');
+  return (text) => String(text).replace(pattern, (path) => labels.get(path));
+}
+
+const problemList = (error, redact) =>
   Array.isArray(error?.problems)
-    ? error.problems.map(({ message, location }) => ({ message, ...(location && { location }) }))
-    : [{ message: error?.message ?? String(error) }];
+    ? error.problems.map(({ message, location }) => ({
+        message: redact(message),
+        ...(location && { location }),
+      }))
+    : [{ message: redact(error?.message ?? String(error)) }];
 
 function describeModel(model) {
   const decision = model?.decisions?.[0];
@@ -41,6 +70,8 @@ function describeModel(model) {
  * @param {Array} [p.results] convert() results
  * @param {Array} [p.problems] convert() problems ({sheet, error})
  * @param {Error} [p.error] an error thrown before or instead of a conversion outcome
+ * @param {Array<[string, string]>} [p.paths] local paths to replace with a label in messages
+ * @param {number} [p.analysisFailures] analysis findings at analysis.failOn (the run exits 1 for them)
  * @param {{node:string, platform:string, arch:string}} [p.runtime]
  */
 export function buildDiagnostics({
@@ -50,8 +81,11 @@ export function buildDiagnostics({
   results = [],
   problems = [],
   error,
+  paths = [],
+  analysisFailures = 0,
   runtime = { node: process.versions.node, platform: process.platform, arch: process.arch },
 }) {
+  const redact = pathRedactor(paths);
   // commander defaults `pretty` to true; only its negation is a choice the user made.
   const flags = Object.entries(options)
     .filter(([k, v]) => v === true && k !== 'pretty')
@@ -71,7 +105,8 @@ export function buildDiagnostics({
     outcome: {
       converted: results.length,
       failed: problems.length,
-      ...(error && { error: error.message }),
+      ...(analysisFailures > 0 && { analysisFailures }),
+      ...(error && { error: redact(error.message) }),
     },
     sheets: [
       ...results.map((r) => ({
@@ -80,14 +115,21 @@ export function buildDiagnostics({
         decisionId: r.decisionId,
         shape: describeModel(r.model),
         warnings: (r.warnings ?? []).map(({ message, location }) => ({
-          message,
+          message: redact(message),
           ...(location && { location }),
         })),
+        ...(r.analysis?.findings?.length && {
+          analysis: r.analysis.findings.map(({ check, severity, message }) => ({
+            check,
+            severity,
+            message: redact(message),
+          })),
+        }),
       })),
       ...problems.map((p) => ({
         sheet: p.sheet,
         status: 'failed',
-        problems: problemList(p.error),
+        problems: problemList(p.error, redact),
       })),
     ],
   };
