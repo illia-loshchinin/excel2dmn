@@ -6,6 +6,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-23
+
 ### Added
 
 - Decision description: a `description` marker column (value in the name row) becomes the decision's `<description>` — Camunda Modeler's "Documentation" — on Camunda 7 and Camunda 8; `import` brings it back into Excel. Rule annotations are unchanged.
@@ -26,6 +28,19 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - An input's technical name may be any FEEL expression (`amount * 1.2`, `date(orderDate)`), and it is now FEEL syntax-checked, with the error reported at its cell. Before, it was not checked, and a valid expression became the clause `id` verbatim, which is not a valid XML id: Camunda 7 and Camunda 8 both refused to parse the file. Clause ids are now derived separately (`amount_1_2`); plain names such as `region` or `customer.age` keep their ids, so existing output is unchanged.
 - FEEL expressions in `string` and `boolean` cells are no longer rejected: inputs such as `starts with(?, "A")`, `matches(?, "^A")`, `string length(?) > 3`, `? = otherVar`, `? = flag`, and outputs such as `"A" + suffix`, `upper case(name)`, `if a then "x" else "y"`, `a > b`. A bare word (`EU`, `flag`) is still reported as a missing quote, and literals are still checked against the column type. `types.string.allowExpressions` and `types.boolean.allowExpressions` now take effect (they were ignored); `types.boolean.allowExpressions` defaults to `true`. `outputEntries.autoQuote` no longer wraps an expression in quotes.
 - `toNcNameId` trimmed leading and trailing `_` with a regular expression that is polynomial on long `_` runs (CodeQL `js/polynomial-redos`). Runs are collapsed first, so a linear trim gives the same ids.
+
+- Invalid FEEL syntax now reports the workbook name, sheet/cell, expression context and parser position where available. Invalid sheets are not converted; the CLI exits nonzero. Docker Sandbox discards staged outputs for a failed workbook and can continue processing other workbooks in a batch.
+
+### Changed
+
+- Updated the locked `feelin` version to 8.7.0, ESLint to 10.17.0, and Prettier to 3.10.3. Kept fast-check 4.11.0 and the existing Node 20/22/24 CI matrix.
+- Engine validation covers linked decisions and round-trip semantics on both Camunda versions. The Maven dependency-tree goal uses an explicit plugin version.
+
+### Security
+
+- Updated linked CodeQL actions together to 4.39.7 and kept the action SHAs pinned consistently.
+- Updated Camunda test-harness dependencies, resolving previously reported Jackson and MessagePack advisory matches. The Java test harness is not part of the npm package or runtime image.
+- Documented security review evidence and threat-model boundaries. Diagnostic logs can contain workbook text; review them locally before sharing. FEEL syntax validation does not establish business-rule correctness.
 
 ## [1.0.2] — 2026-12-08
 
@@ -180,7 +195,8 @@ Tagged, but the release workflow failed and the version never reached npm.
 - `excel2dmn import` reverse converter (DMN → xlsx), byte-identical round-trip.
 - Config file + CLI, JSON Schema for the intermediate model.
 
-[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.0...v1.0.2
 [1.0.1]: https://github.com/illia-loshchinin/excel2dmn/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/illia-loshchinin/excel2dmn/compare/v0.1.5...v1.0.0
