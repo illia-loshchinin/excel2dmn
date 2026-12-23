@@ -30,6 +30,7 @@ public final class Camunda7Check {
     ObjectMapper json = new ObjectMapper();
     DmnEngine engine = DmnEngineConfiguration.createDefaultDmnEngineConfiguration().buildEngine();
     int failures = 0;
+    int cases = 0;
 
     for (JsonNode entry : json.readTree(new File(args[0]))) {
       String file = entry.path("dmn").asText();
@@ -44,6 +45,7 @@ public final class Camunda7Check {
       System.out.println("parsed " + new File(file).getName());
 
       for (JsonNode c : entry.path("cases")) {
+        cases++;
         String name = new File(file).getName() + " :: " + c.path("name").asText();
         DmnDecision decision = byKey.get(c.path("decision").asText());
         if (decision == null) {
@@ -69,9 +71,9 @@ public final class Camunda7Check {
         }
       }
     }
-    if (failures > 0) {
-      System.out.println(failures + " failure(s)");
-      System.exit(1);
-    }
+    // run.mjs requires this line: a crash before it (engine start-up, decoding) is a failed run,
+    // even though the poms accept exit code 1 for "a case failed".
+    System.out.println("done " + cases + " cases, " + failures + " failure(s)");
+    if (failures > 0) System.exit(1);
   }
 }

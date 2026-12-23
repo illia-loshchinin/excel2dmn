@@ -190,18 +190,19 @@ The complete reference is
 
 ### Reporting a problem
 
-Add `--diagnostics <file>` to any `convert` run to write a small JSON bundle you can attach to a
-bug report. It is written only when you ask for it, only to that path, and nothing is sent
-anywhere:
+Add `--diagnostics <file>` to a `convert` run to create a local JSON bundle for a bug report.
+Choose a new filename each time. The CLI uses exclusive creation with owner-only permissions
+(`0600` on POSIX). If the target exists, including a symlink, the CLI prints a warning and
+preserves the conversion's exit code. Nothing is uploaded.
 
 ```bash
 excel2dmn rules.xlsx --diagnostics diagnostics.json
 ```
 
-It records the excel2dmn, Node and OS versions, which options you used, your non-default
-config, and per sheet the result: the decision's hit policy, column types and rule count,
-plus every warning or error with its `Sheet!Cell` location. It leaves out file paths, rule rows
-and cell values, but a message can quote a cell, so read it before sharing.
+The bundle records versions, options, non-default configuration, table shape, warnings,
+errors and analysis findings. It replaces known local paths with labels and omits rule rows.
+Review it before sharing. Messages can quote cell values and configuration can contain
+sensitive information.
 
 ---
 
