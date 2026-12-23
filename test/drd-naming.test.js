@@ -130,6 +130,14 @@ describe('linking and the Camunda 7 rewrite', () => {
       'S DMN': table('S', ['A + B'], ['ok']),
     };
     expect((await run(collide)).errors).toMatch(/'A' and 'B' would both be named 'score'/);
+    // An output the consumer does not reference still enters its Camunda 7 context.
+    const hidden = {
+      'A DMN': table('A', ['x'], ['a', 'b']),
+      'B DMN': table('B', ['x'], ['a', 'c']),
+      'S DMN': table('S', ['A.a + B.c'], ['ok']),
+    };
+    expect((await run(hidden)).errors).toMatch(/'A' and 'B' would both be named 'a'/);
+    expect((await run(hidden, 'camunda8')).errors).toBe('');
     expect((await run(collide, 'camunda8')).errors).toBe('');
 
     const ambiguous = {

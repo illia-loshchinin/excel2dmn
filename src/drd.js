@@ -16,6 +16,11 @@
 import { feelRefs, spliceText } from './feel-validate.js';
 import { toNcNameId } from './ids.js';
 
+/** The names a decision's result puts into a requiring decision's context on Camunda 7. */
+function exportedNames(d) {
+  return d.literalExpression ? [d.literalExpression.variable] : d.outputs.map((o) => o.name);
+}
+
 /** Who provides a name: a decision by its id, a table by an output, a literal by its variable. */
 function providers(decisions) {
   const byName = new Map();
@@ -111,7 +116,7 @@ export function linkModels(models, cfg) {
     const names = providers(decisions);
     for (const model of models) {
       const self = model.decisions[0];
-      const c7names = new Map(); // Camunda 7 name → the decision providing it
+      const used = []; // Camunda 7 names written into this decision, checked below
       const texts = { inputs: {} };
       for (const ref of references(model)) {
         const edits = [];
@@ -152,13 +157,7 @@ export function linkModels(models, cfg) {
             });
             continue;
           }
-          const other = c7names.get(c7.text);
-          if (other && other !== targets[0] && cfg.platform !== 'camunda8')
-            issues.get(model).push({
-              message: `${ref.what}: on Camunda 7 the results of decisions '${other.id}' and '${targets[0].id}' would both be named '${c7.text}' — rename one of the outputs`,
-              location: ref.location,
-            });
-          c7names.set(c7.text, targets[0]);
+          used.push({ name: c7.text, target: targets[0], ref });
           edits.push({ from: r.from, to: c7.to, text: c7.text });
         }
         if (edits.length) {
@@ -166,6 +165,27 @@ export function linkModels(models, cfg) {
           if (ref.at === 'literal') texts.literal = text;
           else texts.inputs[ref.at] = text;
         }
+      }
+      // Camunda 7 puts every output of every required decision into this decision's context,
+      // referenced or not: a rewritten name another required decision also exports would
+      // resolve to either one.
+      if (cfg.platform !== 'camunda8') {
+        const reported = new Set();
+        for (const u of used)
+          for (const id of requires.get(self.id)) {
+            const rival = byId.get(id).decisions[0];
+            if (rival === u.target || !exportedNames(rival).includes(u.name)) continue;
+            const pair = [u.target, rival].sort(
+              (a, b) => decisions.indexOf(a) - decisions.indexOf(b),
+            );
+            const key = `${pair[0].id} ${pair[1].id} ${u.name}`;
+            if (reported.has(key)) continue;
+            reported.add(key);
+            issues.get(model).push({
+              message: `${u.ref.what}: on Camunda 7 the results of decisions '${pair[0].id}' and '${pair[1].id}' would both be named '${u.name}' — rename one of the outputs`,
+              location: u.ref.location,
+            });
+          }
       }
       rewrites.set(self.id, texts);
     }
