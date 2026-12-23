@@ -28,7 +28,8 @@ jobs:
           # Report resolved versions, not just direct POM declarations (Zeebe needs Jackson Scala compatibility).
           for platform in camunda7 camunda8; do
             echo "=== Effective dependencies: $platform ==="
-            mvn -B -f "test/engine/$platform/pom.xml" dependency:tree \
+            mvn -B -f "test/engine/$platform/pom.xml" \
+              org.apache.maven.plugins:maven-dependency-plugin:3.7.0:tree \
               '-Dincludes=com.fasterxml.jackson.*:*,org.msgpack:*,io.camunda:zeebe-dmn'
           done
           npm run test:engine
