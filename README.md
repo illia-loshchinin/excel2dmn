@@ -38,7 +38,9 @@ no re-typing, no drift. A 300-row table takes the same command as a 10-row one.
   **DMN 1.3** engine
 - Type-aware **FEEL validation** with precise `Sheet!Cell` error reporting — FEEL expressions
   in input expressions (`amount * 1.2`, `customer.age`) and in rule cells (`starts with(?, "A")`,
-  `upper case(name)`) are syntax-checked and emitted verbatim
+  `upper case(name)`) and literal decisions are syntax-checked and emitted verbatim. Errors
+  identify the workbook, sheet, cell and parser character position; syntax validation does not
+  execute expressions or guarantee business semantics.
 - **Allowed values**, **hit policies**, **annotations**
 - **Readable, deterministic IDs** — clean diffs and byte-stable output
 - Static **analysis**: overlap, duplicate, shadowed, and gap detection

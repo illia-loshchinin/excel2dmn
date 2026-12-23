@@ -7,7 +7,7 @@ import {
   createEntryValidator,
   validateEntry,
   stringOutputShape,
-  analyzeFeel,
+  feelSyntaxError,
   isFeelName,
   feelNames,
 } from './feel-validate.js';
@@ -237,12 +237,14 @@ export function parseSheet(ws, cfg) {
   }
 
   if (cfg.validation.feel.mode !== 'off')
-    for (const d of inputs)
-      if (d.name && analyzeFeel(d.name, 'expression').hasError)
+    for (const d of inputs) {
+      const err = d.name && feelSyntaxError(d.name, 'expression');
+      if (err)
         problems.add(
-          `input expression '${d.name}': invalid FEEL syntax`,
+          `input expression '${d.name}': ${err}`,
           cellRef(ws.name, M + cfg.header.nameOffset, d.col),
         );
+    }
 
   const hitPolicy = (
     policyCol && policyCol.name ? policyCol.name : cfg.hitPolicy.default
@@ -338,8 +340,8 @@ export function parseSheet(ws, cfg) {
       const unquoted =
         shape === 'raw' || (shape === 'expression' && cfg.types.string?.allowExpressions === false);
       if (unquoted && !cfg.outputEntries.requireQuotes) {
-        if (analyzeFeel(text, 'expression').hasError)
-          problems.add(`output '${d.name}': invalid FEEL syntax`, loc);
+        const err = feelSyntaxError(text, 'expression');
+        if (err) problems.add(`output '${d.name}': ${err}`, loc);
         return;
       }
       const wrap = shape === 'raw' && cfg.outputEntries.autoQuote;
