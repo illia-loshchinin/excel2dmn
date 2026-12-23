@@ -149,6 +149,39 @@ describe('linking and the Camunda 7 rewrite', () => {
     expect((await run(cycle)).errors).toMatch(/requirement cycle/);
   });
 
+  it('checks all exports of required Camunda 7 decisions, including unused outputs', async () => {
+    const sheets = (outputs) => ({
+      'A DMN': table('A', ['k'], ['a', 'b']),
+      'B DMN': table('B', ['k'], outputs),
+      'Use DMN': table('USE', ['A.a + B.c'], ['r']),
+    });
+    const overlap = sheets(['a', 'c']);
+    expect((await run(overlap)).errors).toMatch(/'A' and 'B' would both be named 'a'/);
+    expect((await run(overlap, 'camunda8')).errors).toBe('');
+    const disjoint = await run(sheets(['d', 'c']));
+    expect(disjoint.errors).toBe('');
+    expect(disjoint.texts('USE.dmn')).toContain('a + c');
+  });
+
+  it('rejects collisions in a transitive Camunda 7 requirement closure', async () => {
+    const sheets = {
+      'A DMN': table('A', ['k'], ['a', 'b']),
+      'B DMN': table('B', ['A.b'], ['a', 'c']),
+      'Use DMN': table('USE', ['B.c'], ['r']),
+    };
+    expect((await run(sheets)).errors).toMatch(/'A' and 'B' would both be named 'a'/);
+    expect((await run(sheets, 'camunda8')).errors).toBe('');
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('A', 'k', ['a', 'b']) +
+          dmnTable('B', 'b', ['a', 'c'], ['A']) +
+          dmnTable('Use', 'c', ['r'], ['B']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/'a' has ambiguous required decision providers/);
+  });
+
   it('refuses a Camunda 7 name that a local binding would capture', async () => {
     const sheets = (text) => ({
       'Price DMN': table('PRICE', ['k'], ['net']),
@@ -386,6 +419,18 @@ describe('import writes references the workbook way', () => {
     );
     expect(r.warnings).toEqual([]);
     expect(r.inputRow('Use')).toContain('for PRICE in [PRICE] return PRICE');
+  });
+
+  it('rejects import with duplicate required Camunda 7 exports, even if unused', async () => {
+    await expect(
+      imported(
+        HEAD() +
+          dmnTable('A', 'k', ['a', 'b']) +
+          dmnTable('B', 'k', ['a', 'c']) +
+          dmnTable('Use', 'b + c', ['r'], ['A', 'B']) +
+          '</definitions>',
+      ),
+    ).rejects.toThrow(/'a' has ambiguous required decision providers/);
   });
 
   it('rejects an ambiguous implicit filter name during import', async () => {

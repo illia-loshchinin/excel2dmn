@@ -133,11 +133,12 @@ describe('conversion through the public API', () => {
         } else if (decision.id === 'FILTERED') {
           expect(decision.informationRequirement.map((r) => r.requiredDecision.href)).toEqual([
             '#PRICE',
+            '#FEE',
           ]);
           expect(decision.decisionLogic.input[0].inputExpression.text).toBe(
             platform === 'camunda7'
-              ? 'net + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])'
-              : 'PRICE + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])',
+              ? 'net + fee + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])'
+              : 'PRICE.net + FEE.fee + count([{ PRICE:1 },{ PRICE:2 }][item.PRICE > 1])',
           );
         } else {
           expect(decision.decisionLogic.input[0].inputVariable).toBe(

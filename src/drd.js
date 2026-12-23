@@ -111,7 +111,6 @@ export function linkModels(models, cfg) {
     const names = providers(decisions);
     for (const model of models) {
       const self = model.decisions[0];
-      const c7names = new Map(); // Camunda 7 name → the decision providing it
       const texts = { inputs: {} };
       for (const ref of references(model)) {
         const edits = [];
@@ -163,13 +162,6 @@ export function linkModels(models, cfg) {
             });
             continue;
           }
-          const other = c7names.get(c7.text);
-          if (other && other !== targets[0] && cfg.platform !== 'camunda8')
-            issues.get(model).push({
-              message: `${ref.what}: on Camunda 7 the results of decisions '${other.id}' and '${targets[0].id}' would both be named '${c7.text}' — rename one of the outputs`,
-              location: ref.location,
-            });
-          c7names.set(c7.text, targets[0]);
           edits.push({ from: r.from, to: c7.to, text: c7.text });
         }
         if (edits.length) {
@@ -179,6 +171,22 @@ export function linkModels(models, cfg) {
         }
       }
       rewrites.set(self.id, texts);
+    }
+    if (cfg.platform !== 'camunda8') {
+      // C7 evaluates the entire required decision tree into one accumulating variable map.
+      // Even unused and transitive exports can shadow an earlier dependency's result.
+      for (const model of models) {
+        const d = model.decisions[0];
+        for (const { name, first, second } of camunda7ExportConflicts(
+          d.id,
+          (id) => byId.get(id)?.decisions[0],
+          (id) => requires.get(id),
+        ))
+          issues.get(model).push({
+            message: `on Camunda 7 the results of decisions '${first}' and '${second}' would both be named '${name}' — rename one of the outputs`,
+            location: references(model)[0]?.location,
+          });
+      }
     }
     // A cycle cannot be evaluated: report it on each decision on it.
     for (const cycle of findCycles(requires))
@@ -211,6 +219,30 @@ export function linkModels(models, cfg) {
     };
   });
   return { groups };
+}
+
+/** Camunda 7 accumulates all ancestors' exports in one variable map during evaluation. */
+function camunda7ExportConflicts(rootId, getDecision, getRequires) {
+  const visited = new Set([rootId]);
+  const names = new Map();
+  const conflicts = [];
+  const visit = (id) => {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const dep = getDecision(id);
+    if (!dep) return;
+    for (const parent of getRequires(id) || []) visit(parent);
+    const exported = dep.literalExpression
+      ? [dep.literalExpression.variable]
+      : dep.outputs.map((o) => o.name);
+    for (const name of exported) {
+      const first = names.get(name);
+      if (first && first !== id) conflicts.push({ name, first, second: id });
+      else names.set(name, id);
+    }
+  };
+  for (const id of getRequires(rootId) || []) visit(id);
+  return conflicts;
 }
 
 /** Every cycle of the requirement graph, each as a list of decision ids (deterministic). */
@@ -330,6 +362,7 @@ function sheetId(id, cfg) {
  * Changes `models` in place.
  */
 export function toWorkbookNames(models, cfg, platform) {
+  const requiredById = new Map(models.map((m) => [m.decisions[0].id, m.__requires]));
   const byId = new Map(models.map((m) => [m.decisions[0].id, m.decisions[0]]));
   for (const m of models) {
     const d = m.decisions[0];
@@ -352,6 +385,17 @@ export function toWorkbookNames(models, cfg, platform) {
       }
     }
     if (!names.size) continue;
+    if (platform !== 'camunda8') {
+      const [conflict] = camunda7ExportConflicts(
+        d.id,
+        (id) => byId.get(id),
+        (id) => requiredById.get(id),
+      );
+      if (conflict)
+        throw new Error(
+          `Cannot import decision '${d.id}': reference '${conflict.name}' has ambiguous required decision providers ('${conflict.first}', '${conflict.second}')`,
+        );
+    }
     const expressions = d.literalExpression
       ? [d.literalExpression.text]
       : d.inputs.map((i) => i.expression);

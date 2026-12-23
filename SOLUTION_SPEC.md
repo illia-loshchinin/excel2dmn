@@ -199,7 +199,8 @@ parameters, context keys and filters are left alone, and a Camunda 7 name that s
 naming what to write: a Camunda 7 name (a single-output table's output name, a bare output name
 of a multi-output table), `ID.x` where the table has no output `x`, `ID.o` for a single-output
 table, a bare multi-output `ID` on Camunda 7 (it cannot provide all outputs at once), two
-decisions required by the same decision whose Camunda 7 names coincide, a name that is the result
+decisions in the same direct or transitive requirement closure whose Camunda 7 exported
+names coincide (including outputs not explicitly referenced by the consumer), a name that is the result
 of more than one decision (an output name is no rival to an id or literal variable, which the
 convention means), and a requirement cycle. A function call `f(x)` refers to another decision
 only when `f` is a literal decision's variable (the decision returns a function); that works on
