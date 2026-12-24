@@ -7,6 +7,8 @@ updates:
     groups:
       dev-dependencies:
         dependency-type: development
+        # Review breaking changes such as fast-check 5 independently of routine updates.
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
