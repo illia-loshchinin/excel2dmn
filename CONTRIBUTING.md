@@ -5,7 +5,7 @@ Thanks for your interest! This project favours small, well-tested changes.
 ## Setup
 
 ```bash
-npm install
+npm ci
 npm test
 npm run lint
 npm run test:coverage   # what CI runs: also enforces the coverage thresholds
@@ -13,7 +13,9 @@ npm run test:coverage   # what CI runs: also enforces the coverage thresholds
 
 ## Guidelines
 
-- **ESM, Node ≥ 18.** Keep modules small and pure where possible.
+- **ESM.** Use Node 24 for development. CI also runs the complete suite on Node 20, 22 and 26.
+  Keep fast-check on 4.x while testing on Node 20. Version 5 requires Node 22.12 or later.
+  Keep modules small and pure where possible.
 - **Every behaviour change ships with a test.** Golden fixtures live in `test/fixtures/`.
 - Regenerate golden files intentionally (never hand-edit `*.expected.dmn`); ids are
   deterministic, so a legitimate change is a reviewable diff.

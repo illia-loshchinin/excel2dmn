@@ -13,6 +13,9 @@ on:
     - cron: '23 3 * * *' # nightly, 03:23 UTC
     - cron: '47 3 * * 1' # weekly, Monday 03:47 UTC
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/nightly.yml'
 permissions:
   contents: read
 
@@ -25,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24, current]
+        node: [20, 22, 24, 26, current]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +37,10 @@ jobs:
         with:
           package-manager-cache: false
           node-version: ${{ matrix.node }}
+      # npm 10.8.2 bundled with Node 20 crashes in Arborist on a fresh resolution (#81).
+      - name: Use the Node 22 runner's npm version on Node 20
+        if: matrix.node == 20
+        run: npm install --global --ignore-scripts npm@10.9.9
       # Drop the committed lockfile and resolve from package.json alone, as a fresh install would.
       # The new lockfile also makes `npm audit` below check what was installed, not the old pins.
       - run: rm package-lock.json && npm install --ignore-scripts
@@ -88,7 +95,7 @@ jobs:
     timeout-minutes: 5
     concurrency: nightly-dependency-report
     needs: [latest-in-range, latest-majors]
-    if: always() && contains(needs.*.result, 'failure')
+    if: always() && github.event_name != 'pull_request' && contains(needs.*.result, 'failure')
     runs-on: ubuntu-latest
     permissions:
       issues: write
