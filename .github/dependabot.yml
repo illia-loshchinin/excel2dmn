@@ -20,8 +20,8 @@ updates:
     open-pull-requests-limit: 1
     groups:
       camunda-seven: { patterns: ['*'] }
-  # Isolate C8 Jackson updates so incompatible minor upgrades do not block
-  # all other engine updates. Do not ignore them: security updates stay visible.
+  # Keep the Camunda 8 Jackson BOM separate so a failed compatibility check
+  # does not block unrelated engine updates.
   - package-ecosystem: maven
     directory: /test/engine/camunda8
     schedule: { interval: weekly }
@@ -29,4 +29,4 @@ updates:
     groups:
       camunda-eight:
         patterns: ['*']
-        exclude-patterns: ['com.fasterxml.jackson.core:jackson-databind']
+        exclude-patterns: ['com.fasterxml.jackson:jackson-bom']

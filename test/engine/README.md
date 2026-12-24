@@ -56,4 +56,6 @@ Facts about the engines worth knowing, pinned by the cases above:
 ## Pinned versions
 
 `camunda7/pom.xml` and `camunda8/pom.xml` pin the engine versions; Dependabot proposes updates
-(grouped). Camunda 8's engine needs a matching Jackson (its Scala module refuses another minor).
+in groups. The Camunda 8 harness imports the Jackson BOM separately so Zeebe's transitive
+Scala module, databind and core stay on compatible versions. Update the BOM as a unit.
+Check the resolved tree in CI and run both engines before accepting a new Jackson minor.
