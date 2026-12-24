@@ -37,10 +37,12 @@ jobs:
         with:
           package-manager-cache: false
           node-version: ${{ matrix.node }}
-      # npm 10.8.2 bundled with Node 20 crashes in Arborist on a fresh resolution (#81).
-      - name: Use the Node 22 runner's npm version on Node 20
+      # npm 10 crashes in Arborist during fresh installs on Node 20 (#81).
+      - name: Use a compatible npm 11 on Node 20
         if: matrix.node == 20
-        run: npm install --global --ignore-scripts npm@10.9.9
+        run: |
+          npm install --global --ignore-scripts npm@11.21.3
+          npm --version
       # Drop the committed lockfile and resolve from package.json alone, as a fresh install would.
       # The new lockfile also makes `npm audit` below check what was installed, not the old pins.
       - run: rm package-lock.json && npm install --ignore-scripts
