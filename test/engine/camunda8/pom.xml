@@ -16,6 +16,20 @@
     <zeebe.version>8.10.14</zeebe.version>
   </properties>
 
+  <!-- Zeebe registers the Jackson Scala module at startup. Manage its minor
+       together with databind and core, including transitive dependencies. -->
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>com.fasterxml.jackson</groupId>
+        <artifactId>jackson-bom</artifactId>
+        <version>2.23.1</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>io.camunda</groupId>
@@ -25,8 +39,6 @@
     <dependency>
       <groupId>com.fasterxml.jackson.core</groupId>
       <artifactId>jackson-databind</artifactId>
-      <!-- Keep the minor aligned with the Jackson Scala module bundled by Zeebe. -->
-      <version>2.22.4</version>
     </dependency>
     <dependency>
       <groupId>org.msgpack</groupId>
