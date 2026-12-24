@@ -32,7 +32,7 @@ setup=build
 tag=excel2dmn-sandbox:local
 if docker --context "$context" image inspect "$tag" >/dev/null 2>&1; then
   setup=local-image
-  tag="excel2dmn-qa:sandbox-$(date +%s)-$"
+  tag="excel2dmn-qa:sandbox-$(date +%s)-$$"
   if docker --context "$context" image inspect "$tag" >/dev/null 2>&1; then
     echo 'Unexpected QA tag collision; nothing was changed.' >&2
     exit 2
