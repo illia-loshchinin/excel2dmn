@@ -1,0 +1,48 @@
+name: Engine dependency audit
+on:
+  pull_request:
+    paths:
+      - 'test/engine/**/pom.xml'
+      - '.github/workflows/engine-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'test/engine/**/pom.xml'
+      - '.github/workflows/engine-audit.yml'
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [camunda7, camunda8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve engine dependencies with Java 21
+        working-directory: test/engine/${{ matrix.platform }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          mvn -B -ntp org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeBom \
+            -DoutputFormat=json -DoutputName=engine.cdx
+          # Refuse an empty or incomplete inventory before submitting the package list.
+          jq -e 'any(.components[]; .group == "com.fasterxml.jackson.core" and
+            .name == "jackson-databind" and (.purl | startswith("pkg:maven/")))' target/engine.cdx.json
+      - name: Check resolved Maven packages against OSV
+        working-directory: test/engine/${{ matrix.platform }}
+        run: |
+          scanner="$RUNNER_TEMP/osv-scanner"
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/google/osv-scanner/releases/download/v2.8.1/osv-scanner_linux_amd64' \
+            --output "$scanner"
+          echo "57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f  $scanner" | sha256sum --check
+          chmod +x "$scanner"
+          "$scanner" scan source -L target/engine.cdx.json
