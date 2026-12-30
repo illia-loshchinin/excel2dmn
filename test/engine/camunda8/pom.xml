@@ -13,7 +13,7 @@
   <properties>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <zeebe.version>8.10.14</zeebe.version>
+    <zeebe.version>8.10.15</zeebe.version>
   </properties>
 
   <dependencies>
@@ -31,7 +31,7 @@
     <dependency>
       <groupId>org.msgpack</groupId>
       <artifactId>jackson-dataformat-msgpack</artifactId>
-      <version>0.9.12</version>
+      <version>0.9.15</version>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
